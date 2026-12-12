@@ -58,11 +58,13 @@ forrás a program `rx_input_device` beállítása); felvétel a repón kívülre
 szintetikus jeleken nem látszik, ami élőben számít: adások közti zaj, fading,
 több állomás egyszerre. Detektor módosítása után élő jelen is ellenőrizni kell.
 
-### Ismert tévesztések (2026-12-12)
+### Ismert tévesztések (2026-12-13)
 
-- THROB és CLOVER-I → PSK31.
-- WSPR, Link-11, MPDA → CW.
-- Coquelet és Saab MHF-50 → RTTY (kevés, 9 jó keret).
+- THROB → PSK31: egyes szakaszai azonosak az üresjáratú PSK31-gyel.
+- Coquelet → RTTY.
+- Időjelek és jeladók (BPC, JJY, WWVB, Sonne, NDB), OPERA, CIS-40.5, Link-11,
+  HP Laptop → CW: lassú vagy Morse-szerű billentyűzés.
+- A CW-ellenőrzés élő CW jelen még nincs kipróbálva.
 
-Tervezett sorrend: THROB, WSPR → új névadó detektorok (SITOR-B/NAVTEX, ALE,
-MFSK, DominoEX/THOR, VARA, PACTOR).
+Következő lépés: új névadó detektorok (SITOR-B/NAVTEX, ALE, MFSK,
+DominoEX/THOR, VARA, PACTOR), mind külön branchben.

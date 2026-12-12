@@ -43,10 +43,18 @@ RTTY_BAUDS = (45.45, 50.0, 75.0)
 # Share of the start bits followed by a whole Baudot frame. Real RTTY is near
 # 1; other FSK keyed at random gets a stop bit right half of the time at best.
 RTTY_MIN_FRAMED = 0.7
-RTTY_MIN_FRAMES = 8
+RTTY_MIN_FRAMES = 10
 # Between transmissions there is only noise, with many edges and no frames:
 # only stretches with this share of the signal's level count.
 RTTY_ON_LEVEL = 0.15
+# Squaring BPSK removes its modulation and leaves steady lines: BPSK scores
+# above 1 on _squared_coherence, PSK with more phases stays well below.
+PSK_MIN_COHERENCE = 0.9
+# Morse timing: dot lengths of about 5 to 60 wpm, and the share of the marks
+# (1 or 3 dots) and gaps (1, 3 or 7) which must fit one of them.
+CW_DOT_SECONDS = (0.02, 0.26)
+CW_MARKS_FIT = 0.8
+CW_GAPS_FIT = 0.7
 WIDE_HZ = 100.0  # wider than this may be MFSK
 TRIAL_MIN_SCORE = 5.0  # sync signal/noise; pure noise stays below ~4
 TRIAL_SURE_SCORE = 6.0  # enough to stop before the last stage
@@ -142,7 +150,7 @@ class ModeDetector:
             return Detection(None, f"{ft} at {carrier:.0f} Hz", other=ft)
         if width <= WIDE_HZ:
             # Below the noise one tone of an MFSK signal can stick out alone.
-            if _is_keyed(x, carrier) and _stands_alone(freqs, power, floor, carrier):
+            if _is_keyed(x, carrier) and _stands_alone(freqs, power, floor, carrier) and _is_morse(x, carrier):
                 return Detection("cw", f"CW at {carrier:.0f} Hz", pitch_hz=round(carrier))
             offset = np.abs(freqs - carrier)
             excess = np.clip(power - floor, 0.0, None)
@@ -398,7 +406,7 @@ def _find_psk(
         f = np.fft.rfftfreq(8 * len(env), 1.0 / RATE)
         line = spectrum[np.abs(f - baud) <= 0.001 * baud].max()
         around = np.median(spectrum[(f >= 0.6 * baud) & (f <= 1.4 * baud)])
-        if line > 10.0 * around:
+        if line > 10.0 * around and _squared_coherence(analytic_band(x, carrier, 1.3 * baud), baud) >= PSK_MIN_COHERENCE:
             # Idle PSK is two side lines: take the middle of them.
             for _ in range(3):
                 part = np.abs(freqs - carrier) <= 1.3 * baud
@@ -406,6 +414,24 @@ def _find_psk(
                 carrier = float(np.dot(freqs[part], weights) / weights.sum())
             return Detection(key, f"{label} at {carrier:.0f} Hz", pitch_hz=round(carrier))
     return None
+
+
+def _squared_coherence(z: np.ndarray, baud: float) -> float:
+    """How much of the signal squared is in steady lines: one carrier, plus one
+    at the symbol rate on each side (idle BPSK). Judged in short blocks so that
+    a slow drift doesn't matter. About 1 = clean BPSK."""
+    size = int(1.5 * RATE)
+    blocks = [z[i : i + size] ** 2 for i in range(0, len(z) - size + 1, size)]
+    powers = np.array([np.abs(b).mean() for b in blocks])
+    near = np.abs(np.fft.fftfreq(8 * size, 1.0 / RATE)) <= 24.0  # twice the tuning error
+    step = int(round(baud * 8 * size / RATE))  # the symbol rate in FFT bins
+    shares = []
+    for b, p in zip(blocks, powers):
+        if p >= 0.2 * np.percentile(powers, 90):
+            lines = np.abs(np.fft.fft(b, 8 * size))
+            lines = lines + np.roll(lines, step) + np.roll(lines, -step)
+            shares.append(lines[near].max() / np.abs(b).sum())
+    return float(np.median(shares))
 
 
 def _silent_fraction(env: np.ndarray, min_length: int) -> float:
@@ -432,3 +458,37 @@ def _is_keyed(x: np.ndarray, carrier: float) -> bool:
     # A weak PSK signal also dips often, but never stays quiet for long.
     pauses = _silent_fraction(env, int(0.06 * RATE))
     return bool(starts >= 4 and 0.1 <= on.mean() <= 0.85 and off_level < 0.35 * top and pauses > 0.08)
+
+
+def _is_morse(x: np.ndarray, carrier: float) -> bool:
+    """A keyed carrier is only CW with Morse timing: one tone of an FSK signal,
+    a time signal or a pulsed interferer is keyed too."""
+    env = np.abs(analytic_band(x, carrier, 40.0))
+    top = np.percentile(env, 95)
+    # With hysteresis: +1 above, -1 below, in between the last one holds.
+    state = np.where(env > 0.55 * top, 1, np.where(env < 0.4 * top, -1, 0))
+    last = np.maximum.accumulate(np.where(state != 0, np.arange(len(state)), 0))
+    on = state[last] > 0
+    edges = np.flatnonzero(np.diff(on)) + 1
+    lengths = np.diff(edges) / RATE
+    marks, gaps = lengths[on[edges[:-1]]], lengths[~on[edges[:-1]]]
+    marks, gaps = marks[marks > 0.015], gaps[gaps > 0.01]
+    if len(marks) < 4:
+        return False
+    return _fits_morse(marks, gaps)
+
+
+def _fits_morse(marks: np.ndarray, gaps: np.ndarray) -> bool:
+    """Is there a dot length which explains both the marks and the gaps?"""
+
+    def share(lengths: np.ndarray, units: tuple[int, ...], dot: float) -> float:
+        if not len(lengths):
+            return 0.0
+        error = np.abs(np.log(lengths[:, None] / (dot * np.array(units)))).min(axis=1)
+        return float((error < 0.33).mean())
+
+    for dot in np.geomspace(*CW_DOT_SECONDS, 80):
+        inside = gaps[gaps < 12 * dot]  # longer: the operator paused
+        if share(marks, (1, 3), dot) >= CW_MARKS_FIT and share(inside, (1, 3, 7), dot) >= CW_GAPS_FIT:
+            return True
+    return False

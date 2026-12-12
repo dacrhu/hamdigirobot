@@ -33,6 +33,29 @@ def test_cw(wpm):
     assert result.mode == "cw" and abs(result.pitch_hz - 700) <= 5
 
 
+def _keyed(durations, pitch=700.0):
+    """A carrier switched on and off; `durations` alternate mark, gap (s)."""
+    parts = [np.full(int(d * SAMPLE_RATE), 1.0 - i % 2) for i, d in enumerate(durations)]
+    key = np.convolve(np.concatenate(parts), np.ones(240) / 240, mode="same")  # soft edges
+    return 0.8 * key * np.sin(2 * np.pi * pitch * np.arange(len(key)) / SAMPLE_RATE)
+
+
+def test_hand_keyed_cw_with_uneven_timing():
+    rng = np.random.default_rng(5)
+    dot = 0.07
+    durations = []
+    for _ in range(120):
+        durations += [dot * rng.choice([1, 3]), dot * rng.choice([1, 3, 7], p=[0.7, 0.22, 0.08])]
+    uneven = np.array(durations) * rng.uniform(0.85, 1.15, len(durations))
+    assert _detect(_keyed(uneven), 700).mode == "cw"
+
+
+def test_irregular_keying_is_not_cw():
+    """A pulsed interferer or one tone of an FSK signal."""
+    rng = np.random.default_rng(5)
+    assert _detect(_keyed(rng.uniform(0.02, 0.5, 300)), 700).mode != "cw"
+
+
 @pytest.mark.parametrize("key,baud", [("psk31", 31.25), ("bpsk63", 62.5)])
 @pytest.mark.parametrize("text", [TEXT, " "])  # " ": nearly only idle reversals
 def test_psk(key, baud, text):
