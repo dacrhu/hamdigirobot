@@ -48,6 +48,20 @@ def test_rtty(shift):
     assert abs(result.pitch_hz - 1300) <= 5
 
 
+@pytest.mark.parametrize("baud,stop_bits", [(45.45, 1.0), (45.45, 2.0), (50.0, 1.5), (75.0, 1.5)])
+def test_rtty_speeds(baud, stop_bits):
+    params = RttyParams(baud=baud, mark_hz=1300, stop_bits=stop_bits)
+    wave = synthesize_rtty(encode_text(TEXT), params).samples
+    assert _detect(wave, 1385).mode == "rtty"
+
+
+@pytest.mark.parametrize("baud,shift", [(50.0, 170), (100.0, 170), (100.0, 425), (200.0, 200)])
+def test_other_fsk_is_not_rtty(baud, shift):
+    """SITOR, ARQ, PACTOR...: two alternating tones without Baudot frames."""
+    wave = _fsk(2, baud, shift, base_hz=1300.0, count=int(12 * baud))
+    assert _detect(wave, 1300 + shift / 2).mode != "rtty"
+
+
 @pytest.mark.parametrize("contestia,tones,bandwidth", [(False, 8, 250), (True, 16, 500), (False, 32, 1000)])
 def test_olivia_contestia(contestia, tones, bandwidth):
     params = MfskParams(1530.0, tones, bandwidth, contestia)

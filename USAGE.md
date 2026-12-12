@@ -60,6 +60,8 @@ moving the pitch, changing mode or sending cancels too.
   carrier, which it can't decode, and changes nothing then. With Hamlib CAT,
   a rig on a usual FT8 / FT4 / WSPR frequency is reported as such.
 - If it isn't sure it changes nothing and says *not recognised*.
+- RTTY is recognised by its characters too, at 45.45, 50 or 75 baud; other
+  two-tone signals (SITOR, ARQ, PACTOR…) are not taken for it.
 - The RTTY baud rate and *Reverse* setting are left as they are.
 - With Hamlib CAT, switching between CW and a sound-card mode also changes the
   rig's mode (CW / data-USB), which can move the signal's audio pitch or take

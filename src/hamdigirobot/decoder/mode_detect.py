@@ -5,7 +5,7 @@ returns a `Detection` once it has decided (or given up).
 
 1. After SPECTRUM_SECONDS the averaged spectrum picks the signal near the
    marker, and simple features tell the narrow modes apart:
-   - RTTY: two tones which are on alternately,
+   - RTTY: two tones which are on alternately, framed as Baudot characters,
    - PSK31 / BPSK63: a narrow carrier whose power pulses at the symbol rate,
    - CW: a narrow carrier that is keyed on and off.
 2. A wide signal may be Olivia or Contestia. These look alike in the
@@ -38,6 +38,11 @@ WEAK_DB = 3.0  # a weak wide signal, above the floor after smoothing
 MIN_PEAK_DB = 12.0  # above the noise floor, else "no signal"
 FFT_SIZE = 4096  # ~2 Hz bins
 RTTY_SHIFTS = (170, 200, 425, 450, 850)
+RTTY_BAUDS = (45.45, 50.0, 75.0)
+# Share of the start bits followed by a whole Baudot frame. Real RTTY is near
+# 1; other FSK keyed at random gets a stop bit right half of the time at best.
+RTTY_MIN_FRAMED = 0.65
+RTTY_MIN_FRAMES = 8
 WIDE_HZ = 100.0  # wider than this may be MFSK
 TRIAL_MIN_SCORE = 5.0  # sync signal/noise; pure noise stays below ~4
 TRIAL_SURE_SCORE = 6.0  # enough to stop before the last stage
@@ -114,12 +119,20 @@ class ModeDetector:
         if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
             return self._try_weak(freqs, power, floor, "no signal near the marker")
 
-        rtty = _find_rtty(x, freqs, power, peak, floor)
-        if rtty is not None:
-            return rtty
-
         low, high = _occupied_band(freqs, power, peak, floor)
         width = high - low
+        fsk = _find_two_tones(x, freqs, power, peak, floor)
+        if fsk is not None:
+            mark, shift = fsk
+            if _has_baudot_frames(x, mark, shift):
+                message = f"RTTY, mark {mark:.0f} Hz, shift {shift} Hz"
+                return Detection("rtty", message, pitch_hz=round(mark), shift_hz=shift)
+            # Some other FSK, so not CW or PSK; MFSK can still look like this.
+            if width < shift:
+                self._start_trials(mark + shift / 2.0, float(shift))
+            else:
+                self._start_trials((low + high) / 2.0, width)
+            return None
         carrier = _refine(freqs, power, peak)
 
         psk = _find_psk(x, freqs, power, carrier, low, high)
@@ -244,9 +257,10 @@ def _occupied_band(
     return float(freqs[occupied[low]]), float(freqs[occupied[high]])
 
 
-def _find_rtty(
+def _find_two_tones(
     x: np.ndarray, freqs: np.ndarray, power: np.ndarray, peak: int, floor: float
-) -> Detection | None:
+) -> tuple[float, int] | None:
+    """(lower tone, shift) when two tones near `peak` are on alternately."""
     bin_hz = freqs[1] - freqs[0]
     first = _refine(freqs, power, peak)
     best: tuple[float, float, int] | None = None  # (partner's power, mark, shift)
@@ -276,9 +290,47 @@ def _find_rtty(
     if best is None:
         return None
     _, mark, shift = best
-    return Detection(
-        "rtty", f"RTTY, mark {mark:.0f} Hz, shift {shift} Hz", pitch_hz=round(mark), shift_hz=shift
-    )
+    return mark, shift
+
+
+def _has_baudot_frames(x: np.ndarray, mark: float, shift: int) -> bool:
+    """Two alternating tones are only RTTY if they carry its characters: start
+    bit (space), 5 data bits, stop bit (mark), at one of the amateur speeds.
+    SITOR, ARQ, PACTOR and other FSK don't."""
+    t = np.arange(len(x)) / RATE
+    for baud in RTTY_BAUDS:
+        bit = int(round(RATE / baud))
+        energy = []
+        for tone in (mark, mark + shift):
+            total = np.concatenate([[0], np.cumsum(x * np.exp(-2j * np.pi * tone * t))])
+            energy.append(np.abs(total[bit:] - total[:-bit]) ** 2)  # one-bit window
+        d = (energy[0] - energy[1]) / (energy[0] + energy[1] + 1e-20)
+        for level in (d, -d):  # the sideband may be reversed
+            good, bad = _count_frames(level, bit)
+            if good >= RTTY_MIN_FRAMES and good >= RTTY_MIN_FRAMED * (good + bad):
+                return True
+    return False
+
+
+def _count_frames(level: np.ndarray, bit: int) -> tuple[int, int]:
+    """(complete frames, broken ones) in `level` (+1 mark, -1 space), found
+    the way a UART does it: from each mark-to-space edge."""
+    edges = np.flatnonzero((level[:-1] >= 0.0) & (level[1:] < 0.0)) + 1
+    good = bad = i = 0
+    while i < len(edges):
+        # The window is half over the start bit when the level crosses zero.
+        start = edges[i] - bit / 2
+        points = (start + np.arange(1, 8) * bit).astype(int)
+        if points[-1] >= len(level):
+            break
+        values = level[points]
+        if values[0] < 0 < values[6] and np.abs(values).min() > 0.35:
+            good += 1
+            i = int(np.searchsorted(edges, start + 7 * bit))
+        else:
+            bad += 1
+            i += 1
+    return good, bad
 
 
 def _only_two_tones(freqs: np.ndarray, power: np.ndarray, floor: float, mark: float, shift: int) -> bool:
