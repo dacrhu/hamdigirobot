@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QPushButton,
     QSizePolicy,
     QSlider,
     QSpinBox,
@@ -99,6 +100,20 @@ class RxPanel(QGroupBox):
         # WaterfallWidget) -- it's a tuning aid, not the panel's primary
         # content, so it shouldn't keep growing at decoded_text's expense.
         layout.addWidget(self.waterfall)
+        # Floats in the waterfall's corner: it acts on the signal under the
+        # marker and switches the mode, so it doesn't belong among the current
+        # mode's settings below.
+        self.detect_button = QPushButton("Auto detect mode", self.waterfall)
+        self.detect_button.setObjectName("detectButton")
+        self.detect_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.detect_button.setToolTip(
+            "Listens to the signal at the waterfall marker and switches to its "
+            "mode: CW, RTTY, PSK31, BPSK63, Olivia or Contestia. Takes 6-30 s. "
+            "Press it while the station is transmitting."
+        )
+        corner = QHBoxLayout(self.waterfall)
+        corner.setContentsMargins(6, 6, 6, 6)
+        corner.addWidget(self.detect_button, alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
         # A real gap (not just layout.setSpacing's 8px) between the
         # waterfall and the controls below -- at some window sizes 8px read
         # as the controls sitting right on top of the waterfall's own

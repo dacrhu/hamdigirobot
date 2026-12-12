@@ -1,0 +1,117 @@
+"""Mode auto detection on synthetic signals."""
+
+import numpy as np
+import pytest
+
+from hamdigirobot.decoder.mode_detect import ModeDetector
+from hamdigirobot.modes.baudot import encode_text
+from hamdigirobot.tx.bpsk_modulator import BpskParams, synthesize as synthesize_psk
+from hamdigirobot.tx.mfsk_modulator import MfskParams, synthesize as synthesize_mfsk
+from hamdigirobot.tx.rtty_modulator import RttyParams, synthesize as synthesize_rtty
+from tests.synth import generate_morse_audio
+
+SAMPLE_RATE = 48_000
+TEXT = "CQ CQ CQ DE HG7WHD HG7WHD PSE K. THE QUICK BROWN FOX 599 73 "
+
+
+def _detect(wave, marker_hz, snr_db=0.0, seconds=40, dial_hz=None):
+    length = seconds * SAMPLE_RATE
+    audio = np.tile(wave, length // len(wave) + 1)[:length].astype(np.float32)
+    sigma = 10 ** (-snr_db / 20) * np.sqrt(0.32)
+    audio += np.random.default_rng(1).normal(0, sigma, length).astype(np.float32)
+    detector = ModeDetector(SAMPLE_RATE, marker_hz, dial_hz)
+    for start in range(0, length, 2400):
+        result = detector.feed(audio[start : start + 2400])
+        if result is not None:
+            return result
+    pytest.fail("no verdict")
+
+
+@pytest.mark.parametrize("wpm", [12, 25, 40])
+def test_cw(wpm):
+    result = _detect(generate_morse_audio(TEXT, wpm, 700, SAMPLE_RATE), 650)
+    assert result.mode == "cw" and abs(result.pitch_hz - 700) <= 5
+
+
+@pytest.mark.parametrize("key,baud", [("psk31", 31.25), ("bpsk63", 62.5)])
+@pytest.mark.parametrize("text", [TEXT, " "])  # " ": nearly only idle reversals
+def test_psk(key, baud, text):
+    result = _detect(synthesize_psk(text, BpskParams(1100, baud)).samples, 1140)
+    assert result.mode == key and abs(result.pitch_hz - 1100) <= 5
+
+
+@pytest.mark.parametrize("shift", [170, 425, 850])
+def test_rtty(shift):
+    wave = synthesize_rtty(encode_text(TEXT), RttyParams(mark_hz=1300, shift_hz=shift)).samples
+    result = _detect(wave, 1300 + shift / 2)
+    assert (result.mode, result.shift_hz) == ("rtty", shift)
+    assert abs(result.pitch_hz - 1300) <= 5
+
+
+@pytest.mark.parametrize("contestia,tones,bandwidth", [(False, 8, 250), (True, 16, 500), (False, 32, 1000)])
+def test_olivia_contestia(contestia, tones, bandwidth):
+    params = MfskParams(1530.0, tones, bandwidth, contestia)
+    result = _detect(synthesize_mfsk(TEXT, params).samples, 1500)
+    assert result.mode == ("contestia" if contestia else "olivia")
+    assert (result.tones, result.bandwidth_hz) == (tones, bandwidth)
+    assert abs(result.pitch_hz - 1530) <= 5
+
+
+@pytest.mark.parametrize("wave", [np.zeros(SAMPLE_RATE), 0.5 * np.sin(2 * np.pi * 1000 * np.arange(SAMPLE_RATE) / SAMPLE_RATE)])
+def test_noise_and_plain_carrier_are_not_recognised(wave):
+    assert _detect(wave, 1000).mode is None
+
+
+def _fsk(tones, baud, spacing, base_hz=1000.0, count=200, seed=3):
+    """Smoothed random M-FSK, like FT8 / FT4 (not their real coding)."""
+    per = int(round(SAMPLE_RATE / baud))
+    symbols = np.random.default_rng(seed).integers(0, tones, count)
+    frequency = np.repeat(base_hz + spacing * symbols, per)
+    smooth = per // 4
+    frequency = np.convolve(frequency, np.ones(smooth) / smooth, mode="same")
+    return 0.8 * np.sin(2 * np.pi * np.cumsum(frequency) / SAMPLE_RATE)
+
+
+def _sstv(line_s, lines=40):
+    """A 5 ms 1200 Hz sync pulse per line, then a 1500..2300 Hz ramp."""
+    sync = np.full(int(0.005 * SAMPLE_RATE), 1200.0)
+    picture = np.linspace(1500.0, 2300.0, int(line_s * SAMPLE_RATE) - len(sync))
+    frequency = np.tile(np.concatenate([sync, picture]), lines)
+    return 0.8 * np.sin(2 * np.pi * np.cumsum(frequency) / SAMPLE_RATE)
+
+
+def _voice(seconds=8):
+    """Harmonics of a wandering pitch, in syllables."""
+    t = np.arange(seconds * SAMPLE_RATE) / SAMPLE_RATE
+    pitch = 130 + 35 * np.sin(2 * np.pi * 0.7 * t)
+    phase = 2 * np.pi * np.cumsum(pitch) / SAMPLE_RATE
+    wave = sum(np.sin(k * phase) / np.sqrt(k) for k in range(2, 16))
+    return 0.3 * wave * (0.55 + 0.45 * np.sin(2 * np.pi * 3 * t))
+
+
+@pytest.mark.parametrize("name,wave", [("FT8", _fsk(8, 6.25, 6.25)), ("FT4", _fsk(4, 20.833, 20.833))])
+def test_ft8_and_ft4_are_named(name, wave):
+    result = _detect(wave, 1030)
+    assert (result.mode, result.other) == (None, name)
+
+
+@pytest.mark.parametrize("line_s", [0.150, 0.4464])
+def test_sstv_is_named(line_s):
+    result = _detect(_sstv(line_s), 1700)
+    assert (result.mode, result.other) == (None, "SSTV")
+
+
+def test_voice_is_named():
+    result = _detect(_voice(), 600)
+    assert (result.mode, result.other) == (None, "Voice (SSB)")
+
+
+def test_carrier_is_named():
+    wave = 0.5 * np.sin(2 * np.pi * 1000 * np.arange(SAMPLE_RATE) / SAMPLE_RATE)
+    assert _detect(wave, 1000).other == "Unmodulated carrier"
+
+
+def test_rig_frequency_decides_on_the_ft8_frequency():
+    wave = synthesize_psk(TEXT, BpskParams(1100, 31.25)).samples
+    assert _detect(wave, 1100, dial_hz=14_074_000).other == "FT8"
+    assert _detect(wave, 1100, dial_hz=14_070_000).mode == "psk31"

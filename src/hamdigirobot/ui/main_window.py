@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMainWindow, QMessageBox, QVBoxLayout, QWidget
 
 from hamdigirobot import macros
 from hamdigirobot.audio import devices as audio_devices
@@ -18,6 +18,8 @@ from hamdigirobot.config import AppConfig
 from hamdigirobot.decoder.bpsk_decoder import BpskDecoderCore
 from hamdigirobot.decoder.decoder import CwDecoder
 from hamdigirobot.decoder.mfsk_decoder import MfskDecoderCore
+from hamdigirobot.decoder.mode_detect import Detection
+from hamdigirobot.decoder.mode_detect_worker import ModeDetectWorker
 from hamdigirobot.decoder.rtty_decoder import RttyDecoderCore
 from hamdigirobot.hamlib.ctypes_bindings import HamlibUnavailableError
 from hamdigirobot.hamlib.frequency_monitor import FrequencyMonitor
@@ -119,6 +121,12 @@ class MainWindow(QMainWindow):
         self._audio_capture: AudioCapture | None = None
         self._decoder: CwDecoder | None = None
         self._decoder_thread: QThread | None = None
+        self._detect_worker: ModeDetectWorker | None = None
+        self._detect_box: QMessageBox | None = None
+        self._rig_frequency_hz: float | None = None  # as last reported over CAT
+        # (thread, worker) pairs, kept until the thread has really ended: a
+        # worker must not be destroyed while its thread may still be in it.
+        self._detect_threads: list[tuple[QThread, ModeDetectWorker]] = []
 
         self._tx_backend: TxBackend | None = None
         self._tx_worker: TxWorker | None = None
@@ -158,6 +166,7 @@ class MainWindow(QMainWindow):
         self._freq_monitor.moveToThread(self._freq_monitor_thread)
         self._freq_monitor_thread.started.connect(self._freq_monitor.run)
         self._freq_monitor.frequency_changed.connect(self.qso_panel.set_frequency_hz)
+        self._freq_monitor.frequency_changed.connect(self._on_rig_frequency_changed)
         self._freq_monitor.sideband_changed.connect(self._on_rig_sideband_changed)
         self._freq_monitor_set_target.connect(self._freq_monitor.set_target)
         self._freq_monitor_pause.connect(self._freq_monitor.pause, Qt.ConnectionType.BlockingQueuedConnection)
@@ -182,6 +191,7 @@ class MainWindow(QMainWindow):
         self.rx_panel.rtty_settings_changed.connect(self._on_rtty_controls_changed)
         self.rx_panel.mfsk_settings_changed.connect(self._on_mfsk_controls_changed)
         self.rx_panel.sideband_chosen.connect(self._on_sideband_chosen)
+        self.rx_panel.detect_button.clicked.connect(self._toggle_mode_detection)
         self.tx_panel.send_button.clicked.connect(self._on_tx_send_clicked)
         self.tx_panel.stop_button.clicked.connect(self._on_tx_stop_clicked)
         self.tx_panel.match_rx_speed_button.clicked.connect(self._on_match_rx_speed_clicked)
@@ -327,6 +337,8 @@ class MainWindow(QMainWindow):
         self._freq_monitor_set_rig_mode.emit(rig_modes_for(self._mode.key))
 
     def _on_rig_sideband_changed(self, sideband: str) -> None:
+        if not sideband:  # the rig may be gone: don't trust its last frequency
+            self._rig_frequency_hz = None
         # With a CAT-reported sideband the selector follows the rig and is
         # inactive; without one it is the operator's to set.
         self.rx_panel.set_rig_sideband(sideband or None)
@@ -378,6 +390,11 @@ class MainWindow(QMainWindow):
             mode_group.addAction(action)
             mode_menu.addAction(action)
             self._mode_actions[mode.key] = action
+        mode_menu.addSeparator()
+        detect_action = QAction("&Auto detect", self)
+        detect_action.setShortcut(QKeySequence("Ctrl+D"))
+        detect_action.triggered.connect(self._toggle_mode_detection)
+        mode_menu.addAction(detect_action)
 
         settings_menu = menu_bar.addMenu("&Settings")
         open_settings_action = QAction("&Open Settings…", self)
@@ -453,8 +470,6 @@ class MainWindow(QMainWindow):
     def _on_update_available(self, tag: str, url: str) -> None:
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
-        from PySide6.QtWidgets import QMessageBox
-
         from hamdigirobot import __version__
 
         box = QMessageBox(self)
@@ -472,8 +487,6 @@ class MainWindow(QMainWindow):
         box.open()
 
     def _show_about(self) -> None:
-        from PySide6.QtWidgets import QMessageBox
-
         from hamdigirobot import __version__
 
         QMessageBox.information(
@@ -484,7 +497,119 @@ class MainWindow(QMainWindow):
 
     # -- Audio pipeline (capture -> ring buffer -> CwDecoder -> waterfall) --
 
+    # -- Mode auto detection --
+
+    def _on_rig_frequency_changed(self, hz: object) -> None:
+        self._rig_frequency_hz = float(hz) if hz else None
+
+    def _toggle_mode_detection(self) -> None:
+        if self._detect_worker is not None:
+            self._cancel_mode_detection()
+            self.statusBar().showMessage("Auto detect cancelled.")
+            return
+        if self._tx_thread is not None:
+            self.statusBar().showMessage("Stop the transmission before auto detect.")
+            return
+        if self._decoder is None or self._audio_capture is None:
+            self.statusBar().showMessage("Auto detect needs a running audio input.")
+            return
+        marker_hz = float(self.rx_panel.pitch_spinbox.value())
+        if self._mode is RTTY:
+            marker_hz += self.config.rtty_shift_hz / 2.0
+
+        # Only a frequency the rig reports: the QSO field's may be anything.
+        dial_hz = self._rig_frequency_hz if self.config.tx_backend == "hamlib" else None
+        worker = ModeDetectWorker(self._audio_capture.samplerate, marker_hz, dial_hz)
+        thread = QThread(self)
+        worker.moveToThread(thread)
+        worker.progress.connect(self._on_detect_progress)
+        worker.finished.connect(self._on_mode_detected)
+        thread.finished.connect(self._reap_detect_threads)
+        self._detect_threads.append((thread, worker))
+        thread.start()
+
+        self._detect_worker = worker
+        self._decoder.audio_tap.connect(worker.feed)
+        self._decoder.tap_enabled = True
+        self._on_detect_progress(0)
+
+    def _on_detect_progress(self, seconds: int) -> None:
+        if self._detect_worker is None:
+            return
+        self.rx_panel.detect_button.setText(f"Cancel detection ({seconds} s)")
+        self.statusBar().showMessage(f"Auto detect: listening… {seconds} s")
+
+    def _cancel_mode_detection(self) -> None:
+        worker, self._detect_worker = self._detect_worker, None
+        if worker is None:
+            return
+        if self._decoder is not None:
+            self._decoder.tap_enabled = False
+            self._decoder.audio_tap.disconnect(worker.feed)
+        worker.cancel()
+        worker.thread().quit()
+        self.rx_panel.detect_button.setText("Auto detect mode")
+
+    def _reap_detect_threads(self) -> None:
+        for pair in [p for p in self._detect_threads if p[0].isFinished()]:
+            self._detect_threads.remove(pair)
+            pair[0].deleteLater()
+
+    def _on_mode_detected(self, worker: ModeDetectWorker, result: Detection) -> None:
+        if worker is not self._detect_worker:
+            return  # cancelled while its result was queued
+        self._cancel_mode_detection()
+        reason = result.message[0].upper() + result.message[1:]
+        if result.mode is not None:
+            self._apply_detection(result)
+            label = mode_by_key(result.mode).label
+            title, detail = f"Detected: {label}", f"{reason}.\n\nThe program has been switched to it."
+        elif result.other:
+            title = f"Detected: {result.other}"
+            detail = f"{reason}.\n\nHAM Digi Robot can't decode this, so nothing was changed."
+        else:
+            title, detail = "Mode not recognised", f"{reason}.\n\nNothing was changed."
+        self.statusBar().showMessage(f"Auto detect: {title} — {result.message}.")
+        self._show_detection_box(title, detail)
+
+    def _show_detection_box(self, title: str, detail: str) -> None:
+        if self._detect_box is not None:
+            self._detect_box.close()
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle("Auto detect")
+        box.setText(f"<b>{title}</b>")
+        box.setInformativeText(detail)
+        # Non-blocking: reception goes on behind it.
+        box.setModal(False)
+        box.show()
+        self._detect_box = box
+
+    def _apply_detection(self, result: Detection) -> None:
+        """Switch to the detected mode, tuned and set up as detected."""
+        config = self.config
+        # Everything but the pitch goes into the config first: switching the
+        # mode builds the panels and the decoder from it.
+        if result.mode == RTTY.key:
+            config.rtty_shift_hz = result.shift_hz
+        elif result.mode == OLIVIA.key:
+            config.olivia_tones, config.olivia_bandwidth_hz = result.tones, result.bandwidth_hz
+        elif result.mode == CONTESTIA.key:
+            config.contestia_tones, config.contestia_bandwidth_hz = result.tones, result.bandwidth_hz
+
+        if result.mode != self._mode.key:
+            self._mode_actions[result.mode].setChecked(True)
+            self._set_mode(result.mode)
+            # After the switch: PSK31/BPSK63 (and Olivia/Contestia) share a
+            # pitch setting, which the switch overwrites with the old value.
+            self.rx_panel.pitch_spinbox.setValue(result.pitch_hz)
+        else:
+            self._store_pitch(result.pitch_hz)
+            self._apply_mode_to_panels()
+            self._start_audio_pipeline(config.rx_input_device)
+
     def _on_target_pitch_changed(self, hz: int) -> None:
+        self._cancel_mode_detection()  # the operator retuned
         self._store_pitch(hz)
         if self._decoder is not None:
             self._decoder.target_pitch_hz = hz
@@ -623,6 +748,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Audio: capture running ({label}, {capture.samplerate} Hz)")
 
     def _stop_audio_pipeline(self) -> None:
+        self._cancel_mode_detection()
         if self._decoder is not None:
             self._decoder.stop()
         if self._decoder_thread is not None:
@@ -832,6 +958,7 @@ class MainWindow(QMainWindow):
         return backend
 
     def _on_tx_send_clicked(self) -> None:
+        self._cancel_mode_detection()  # it must not switch mode mid-send
         if self._tx_thread is not None:
             return  # a send is already in progress; the button is disabled but guard anyway
 
@@ -922,6 +1049,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802 (Qt override)
         self._stop_audio_pipeline()
         self._stop_tx_pipeline()
+        for thread, _worker in self._detect_threads:  # cancelled by the audio stop above
+            thread.wait(5000)
         self._freq_monitor_stop.emit()
         self._freq_monitor_thread.quit()
         self._freq_monitor_thread.wait(2000)

@@ -204,6 +204,7 @@ class CwDecoder(QObject):
     character_decoded = Signal(str)
     wpm_changed = Signal(float)
     squelch_state_changed = Signal(bool)
+    audio_tap = Signal(object)  # raw sample blocks, while tap_enabled
 
     def __init__(
         self,
@@ -227,6 +228,8 @@ class CwDecoder(QObject):
         )
         self._running = False
         self._last_squelch_open: bool | None = None
+        #: Copy the captured audio out through audio_tap (mode detection).
+        self.tap_enabled = False
 
     @property
     def core(self):
@@ -291,6 +294,8 @@ class CwDecoder(QObject):
             samples = self._ring_buffer.read_available()
             if len(samples) == 0:
                 continue
+            if self.tap_enabled:
+                self.audio_tap.emit(samples.copy())
             try:
                 result = self._core.process_block(samples)
             except Exception:

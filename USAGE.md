@@ -43,6 +43,28 @@ twice as fast but upper case only; Olivia sends upper and lower case ASCII
 (no accented letters in either). Squelch 14 is a good default; 0 prints
 garbage on noise. These modes are used on USB; there is no reverse option.
 
+## Auto detect
+
+Drag the waterfall marker onto a signal and, **while the station is
+transmitting**, press **Auto detect mode** (top right corner of the waterfall, or Mode → Auto detect,
+Ctrl+D). The program listens, then switches to the detected mode, tunes the
+pitch / carrier / centre to the signal and, for RTTY and Olivia/Contestia,
+sets the shift or the tones / bandwidth. Press the button again to cancel;
+moving the pitch, changing mode or sending cancels too.
+
+- CW, PSK31, BPSK63 and RTTY take about 6 s.
+- Olivia and Contestia look alike on the waterfall, so every plausible variant
+  is trial-decoded: usually 8–13 s, up to about 30 s.
+- The result is shown in a popup: the mode it switched to, or what else it
+  thinks the signal is. It names FT8, FT4, SSTV, voice (SSB) and a plain
+  carrier, which it can't decode, and changes nothing then. With Hamlib CAT,
+  a rig on a usual FT8 / FT4 / WSPR frequency is reported as such.
+- If it isn't sure it changes nothing and says *not recognised*.
+- The RTTY baud rate and *Reverse* setting are left as they are.
+- With Hamlib CAT, switching between CW and a sound-card mode also changes the
+  rig's mode (CW / data-USB), which can move the signal's audio pitch or take
+  it out of the passband: retune if so.
+
 ## Receive (RX panel)
 
 - Waterfall + decoded text pane at the top. Drag the marker (anywhere in

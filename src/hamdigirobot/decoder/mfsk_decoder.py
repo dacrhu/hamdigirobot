@@ -174,6 +174,8 @@ class MfskDecoderCore:
         self._best_offset = SYNC_MARGIN
         self._best_signal = 0.0
         self._open = False
+        #: Highest sync signal/noise so far (mode_detect compares variants by it).
+        self.best_sync_snr = 0.0
         self._last_was_cr = False
         self._escaped = False
 
@@ -258,6 +260,7 @@ class MfskDecoderCore:
         oldest = self._blocks_done[phase] % self._sync_blocks
         synced = _snr(self._best_signal, self._noise[:, phase, offset].mean())
         own = _snr(self._signal[oldest, phase, offset], self._noise[oldest, phase, offset])
+        self.best_sync_snr = max(self.best_sync_snr, synced)
         threshold = self._threshold()
         self._open = synced >= threshold > 0.0
         # The block being printed must itself look like a block (else the

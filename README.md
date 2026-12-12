@@ -72,6 +72,10 @@ into the matching mode over CAT, when a Hamlib connection is configured.
 
 ### Common to all modes
 
+- **Auto detect** — one button recognises the mode of the signal at the
+  waterfall marker (CW, RTTY, PSK31, BPSK63, Olivia or Contestia, including
+  RTTY shift and Olivia/Contestia variant) and switches to it
+
 - **Macros** — eight customizable quick-text buttons (CQ, reply, report,
   sign-off × 2, renamable, on F1–F8; F12 sends, Esc stops, F9 logs).
 - **QSO logging** — one click logs the current contact (ADIF `MODE` follows the active mode) to an ADIF file

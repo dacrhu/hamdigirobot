@@ -159,6 +159,16 @@ QPushButton#stopButton {{
 QPushButton#stopButton:hover {{ background-color: {_STOP_HOVER}; }}
 QPushButton#stopButton:disabled {{ background-color: {_DISABLED_BG}; color: {_DISABLED_FG}; }}
 
+/* ---- Auto detect, floating on the (always dark) waterfall ---- */
+QPushButton#detectButton {{
+    background-color: rgba(20, 24, 32, 190);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 120);
+    border-radius: 4px;
+    padding: 3px 10px;
+}}
+QPushButton#detectButton:hover {{ background-color: rgba(60, 70, 90, 230); border-color: #ffffff; }}
+
 /* ---- TX quick-buttons (MacroBar): one hue per group (cq/reply_cq/report/
    bye), light shade = short, dark shade = long -- see _MACRO_GROUPS. ---- */
 QPushButton[role="macro"] {{
