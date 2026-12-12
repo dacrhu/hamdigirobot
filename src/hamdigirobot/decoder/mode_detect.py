@@ -8,7 +8,8 @@ returns a `Detection` once it has decided (or given up).
    - RTTY: two tones which are on alternately, framed as Baudot characters,
    - PSK31 / BPSK63: a narrow carrier whose power pulses at the symbol rate,
    - CW: a narrow carrier that is keyed on and off.
-2. A wide signal may be Olivia or Contestia. These look alike in the
+2. While trial decoding, RTTY is looked for again in the longer audio.
+3. A wide signal may be Olivia or Contestia. These look alike in the
    spectrum, so every plausible variant is trial-decoded (MfskDecoderCore)
    until one of them clearly synchronises.
 
@@ -93,7 +94,7 @@ class ModeDetector:
             return self._classify(np.concatenate(self._chunks))
         if self.seconds < TRIAL_STAGES_SECONDS[self._stage]:
             return None
-        return self._judge_trials()
+        return self._find_rtty_again() or self._judge_trials()
 
     # -- spectrum stage ---------------------------------------------------
 
@@ -114,11 +115,7 @@ class ModeDetector:
         # Before the narrow modes: one harmonic in syllables looks like keying.
         if is_voice(x):
             return Detection(None, "it sounds like speech", other="Voice (SSB)")
-        peak = self._strongest(freqs, power, band, WIDE_SEARCH_HZ)
-        near = self._strongest(freqs, power, band, SEARCH_HZ)
-        # A closer signal wins, unless it is only the skirt of the other one.
-        if near is not None and power[near] >= power[peak] / 16:
-            peak = near
+        peak = self._peak(freqs, power, band)
         if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
             return self._try_weak(freqs, power, floor, "no signal near the marker")
 
@@ -128,8 +125,7 @@ class ModeDetector:
         if fsk is not None:
             mark, shift = fsk
             if _has_baudot_frames(x, mark, shift):
-                message = f"RTTY, mark {mark:.0f} Hz, shift {shift} Hz"
-                return Detection("rtty", message, pitch_hz=round(mark), shift_hz=shift)
+                return _rtty_detection(mark, shift)
             # Some other FSK, so not CW or PSK; MFSK can still look like this.
             if width < shift:
                 self._start_trials(mark + shift / 2.0, float(shift))
@@ -156,6 +152,32 @@ class ModeDetector:
             return self._try_weak(freqs, power, floor, f"narrow signal at {carrier:.0f} Hz, but not CW or PSK")
 
         self._start_trials((low + high) / 2.0, width)
+        return None
+
+    def _peak(self, freqs: np.ndarray, power: np.ndarray, band: np.ndarray) -> int | None:
+        """The bin of the signal the operator means."""
+        peak = self._strongest(freqs, power, band, WIDE_SEARCH_HZ)
+        near = self._strongest(freqs, power, band, SEARCH_HZ)
+        # A closer signal wins, unless it is only the skirt of the other one.
+        if near is not None and power[near] >= power[peak] / 16:
+            return near
+        return peak
+
+    def _find_rtty_again(self) -> Detection | None:
+        """RTTY often needs longer than the first look: an over ends, or fades
+        or another station get in the way. Try all the audio and its end."""
+        audio = np.concatenate(self._chunks)
+        for part in (audio, audio[-int(SPECTRUM_SECONDS * self.sample_rate) :]):
+            x = StreamingDecimator(input_rate=self.sample_rate).process(part).astype(np.float64)
+            freqs, power = _average_spectrum(x)
+            band = (freqs >= 200) & (freqs <= 3500)
+            floor = max(float(np.percentile(power[band], 25)), 1e-20)
+            peak = self._peak(freqs, power, band)
+            if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
+                continue
+            fsk = _find_two_tones(x, freqs, power, peak, floor)
+            if fsk is not None and _has_baudot_frames(x, *fsk):
+                return _rtty_detection(*fsk)
         return None
 
     def _strongest(self, freqs: np.ndarray, power: np.ndarray, band: np.ndarray, search_hz: float) -> int | None:
@@ -222,6 +244,11 @@ class ModeDetector:
         if last:
             return Detection(None, f"signal about {self._width_hz:.0f} Hz wide, but not decodable as Olivia or Contestia")
         return None
+
+
+def _rtty_detection(mark: float, shift: int) -> Detection:
+    message = f"RTTY, mark {mark:.0f} Hz, shift {shift} Hz"
+    return Detection("rtty", message, pitch_hz=round(mark), shift_hz=shift)
 
 
 def _average_spectrum(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

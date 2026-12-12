@@ -62,6 +62,14 @@ def test_rtty_with_pauses_between_transmissions():
     assert _detect(wave, 1385, snr_db=10.0).mode == "rtty"
 
 
+def test_rtty_which_starts_late_is_found_while_trial_decoding():
+    over = synthesize_rtty(encode_text(TEXT), RttyParams(mark_hz=1300)).samples[: 30 * SAMPLE_RATE]
+    # A wide-band burst of other FSK fills the first look.
+    other = _fsk(2, 100.0, 425, base_hz=1300.0, count=600)
+    result = _detect(np.concatenate([other, over]), 1385, snr_db=10.0)
+    assert result.mode == "rtty"
+
+
 @pytest.mark.parametrize("baud,shift", [(50.0, 170), (100.0, 170), (100.0, 425), (200.0, 200)])
 def test_other_fsk_is_not_rtty(baud, shift):
     """SITOR, ARQ, PACTOR...: two alternating tones without Baudot frames."""
