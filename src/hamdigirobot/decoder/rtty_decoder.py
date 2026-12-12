@@ -39,6 +39,8 @@ emitted and the LED/waterfall show "closed".
 
 from __future__ import annotations
 
+from collections import deque
+
 import numpy as np
 
 from hamdigirobot.decoder.decoder import (
@@ -55,6 +57,7 @@ FRAME_MARGIN = 0.35  # every sampled bit must be at least this clear of d = 0
 SQUELCH_SMOOTHING_S = 0.12  # time constant of the signal/noise energy averages
 SQUELCH_CLOSE_FRACTION = 0.6  # hysteresis: stays open down to 60% of the open threshold
 SQUELCH_HANG_S = 0.4
+RECENT_SIGNAL_BITS = 2
 CHAR_SNR_FRACTION = 0.5  # sampled bits need instantaneous signal/noise >= this x the squelch ratio
 NOISE_REF_MIN_HZ = 200.0
 NOISE_REF_MAX_HZ = 3500.0  # inside the decimator's passband (8 kHz / 2 * 0.9)
@@ -172,6 +175,7 @@ class RttyDecoderCore:
         self._hist_open: list[bool] = []  # squelch gate at each hop
         self._hist_snr: list[float] = []  # instantaneous signal / smoothed noise energy
         self._sig: float | None = None  # smoothed signal / noise energies
+        self._recent_sig: deque[float] = deque(maxlen=RECENT_SIGNAL_BITS * HOPS_PER_BIT)
         self._noise: float | None = None
         self._gate_open = False
         self._hang_left = 0
@@ -238,16 +242,20 @@ class RttyDecoderCore:
         a = self._squelch_alpha
         self._sig = sig if self._sig is None else a * self._sig + (1.0 - a) * sig
         self._noise = noise if self._noise is None else a * self._noise + (1.0 - a) * noise
+        # Digital silence (e.g. the rig's own squelch) decays both averages at
+        # the same rate, keeping their ratio: the tone must also be there now.
+        self._recent_sig.append(sig)
+        level = min(self._sig, max(self._recent_sig))
         ratio = self.squelch_ratio
         if ratio <= 0.0:
             self._gate_open = True
             return
         threshold = ratio * self._noise + 1e-12
-        if self._sig > threshold:
+        if level > threshold:
             self._gate_open = True
             self._hang_left = self._hang_hops
         elif self._gate_open:
-            if self._sig > SQUELCH_CLOSE_FRACTION * threshold:
+            if level > SQUELCH_CLOSE_FRACTION * threshold:
                 self._hang_left = self._hang_hops
             elif self._hang_left > 0:
                 self._hang_left -= 1

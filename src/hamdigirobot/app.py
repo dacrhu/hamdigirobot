@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QLoggingCategory, QTimer
 from PySide6.QtWidgets import QApplication
 
 from hamdigirobot.config import AppConfig
@@ -45,6 +45,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args, qt_args = parser.parse_known_args(argv if argv is not None else sys.argv[1:])
 
+    # Harmless but noisy Qt Wayland warning ("Trying to disable surface ...
+    # but 0x0 is focused") whenever a popup or dialog closes. QT_LOGGING_RULES
+    # still overrides this.
+    QLoggingCategory.setFilterRules("qt.qpa.wayland.textinput=false")
     app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("HAM Digi Robot")
     app.setOrganizationName("hamdigirobot")

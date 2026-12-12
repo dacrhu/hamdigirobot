@@ -31,7 +31,8 @@ Squelch
 Level based, like RTTY's: the carrier energy at the best timing phase vs. the
 energy at two reference frequencies 250 Hz either side (the noise floor).
 The gate opens at signal > ratio x noise (the squelch slider; 0 = always
-open), stays open down to 60% of that and holds for ~0.25 s. While it is
+open), stays open down to 60% of that and holds for 16 symbols. The carrier
+energy also has to be there within the last two symbols. While it is
 closed no bits are decoded.
 """
 
@@ -213,7 +214,11 @@ class BpskDecoderCore:
 
         prev = self._ring[(hop_index - HOPS_PER_SYMBOL) % len(self._ring)]
         z = y * np.conj(prev) * np.exp(-1j * self._afc)
-        self._update_gate(float(self._energy[self._best]))
+        # The timing average decays slowly after a transmission ends, much
+        # slower than the noise estimate follows a quieter band: capped by the
+        # last two symbols' peak, so that the gate does not stay latched open.
+        recent = float(np.max(np.abs(self._ring) ** 2))
+        self._update_gate(min(float(self._energy[self._best]), recent))
         if not self._gate_open and self.squelch_ratio > 0.0:
             self._open_symbols = 0
         else:

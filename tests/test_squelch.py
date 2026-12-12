@@ -9,10 +9,14 @@ independent noise realizations, not that it is perfectly silent on every one.
 """
 
 import numpy as np
+import pytest
 
+from hamdigirobot.decoder.bpsk_decoder import BpskDecoderCore
 from hamdigirobot.decoder.decoder import CwDecoderCore
+from hamdigirobot.decoder.rtty_decoder import RttyDecoderCore
 from hamdigirobot.decoder.timing import AdaptiveMorseDecoder
 from hamdigirobot.dsp.tone_detector import GoertzelToneDetector, StreamingDecimator
+from hamdigirobot.tx.rtty_modulator import RttyParams
 
 SAMPLE_RATE = 48_000
 CHUNK_SIZE = 240
@@ -118,3 +122,26 @@ def test_squelch_led_never_reads_closed_while_a_hop_is_accepted():
 
     audio = generate_morse_audio("CQ CQ DE TEST", wpm=20, pitch_hz=600, sample_rate=SAMPLE_RATE)
     _assert_led_consistent(audio, ratio=14.0)
+
+
+@pytest.mark.parametrize("mode", ["bpsk", "rtty"])
+@pytest.mark.parametrize("tail_noise", [0.0, 0.0005, 0.01])
+def test_squelch_closes_after_the_signal_ends(mode, tail_noise):
+    """The gate (and with it the UI's squelch LED) must not stay latched open
+    when a transmission is followed by silence or by a quieter band."""
+    if mode == "bpsk":
+        core, freq = BpskDecoderCore(sample_rate=SAMPLE_RATE, carrier_hz=1000, baud=31.25), 1000
+    else:
+        params = RttyParams()
+        core, freq = RttyDecoderCore(sample_rate=SAMPLE_RATE, params=params), params.mark_hz
+    rng = np.random.default_rng(1)
+    t = np.arange(4 * SAMPLE_RATE) / SAMPLE_RATE
+    lead = rng.normal(0, 0.01, 2 * SAMPLE_RATE)
+    signal = 0.5 * np.sin(2 * np.pi * freq * t) + rng.normal(0, 0.01, len(t))
+    tail = rng.normal(0, 1, 5 * SAMPLE_RATE) * tail_noise
+    audio = np.concatenate([lead, signal, tail]).astype(np.float32)
+
+    states = [core.process_block(audio[i : i + 1024]).squelch_open for i in range(0, len(audio), 1024)]
+
+    assert any(states), "the signal never opened the squelch"
+    assert not any(states[-3 * SAMPLE_RATE // 1024 :])
