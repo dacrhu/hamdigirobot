@@ -51,10 +51,18 @@ A mérés durva (becsült marker, ismételt rövid minták), ezért egy-egy elt�
 a mintán ellenőrizni kell, mielőtt hibának könyveled el. Ne hangold a
 küszöböket egyetlen felvételre.
 
+### Mérés élő jelen
+
+A rádió hangja a hangkártya bemenetén jön (`parec -d <forrás> ... --raw`, a
+forrás a program `rx_input_device` beállítása); felvétel a repón kívülre. A
+szintetikus jeleken nem látszik, ami élőben számít: adások közti zaj, fading,
+több állomás egyszerre. Detektor módosítása után élő jelen is ellenőrizni kell.
+
 ### Ismert tévesztések (2026-12-12)
 
 - THROB és CLOVER-I → PSK31.
 - WSPR, Link-11, MPDA → CW.
+- Coquelet és Saab MHF-50 → RTTY (kevés, 9 jó keret).
 
 Tervezett sorrend: THROB, WSPR → új névadó detektorok (SITOR-B/NAVTEX, ALE,
 MFSK, DominoEX/THOR, VARA, PACTOR).

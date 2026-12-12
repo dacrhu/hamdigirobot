@@ -55,6 +55,13 @@ def test_rtty_speeds(baud, stop_bits):
     assert _detect(wave, 1385).mode == "rtty"
 
 
+def test_rtty_with_pauses_between_transmissions():
+    """Short exchanges with receiver noise in between, as in a contest."""
+    over = synthesize_rtty(encode_text("CQ TEST DE HG7WHD"), RttyParams(mark_hz=1300)).samples
+    wave = np.concatenate([over, np.zeros(2 * SAMPLE_RATE)])
+    assert _detect(wave, 1385, snr_db=10.0).mode == "rtty"
+
+
 @pytest.mark.parametrize("baud,shift", [(50.0, 170), (100.0, 170), (100.0, 425), (200.0, 200)])
 def test_other_fsk_is_not_rtty(baud, shift):
     """SITOR, ARQ, PACTOR...: two alternating tones without Baudot frames."""

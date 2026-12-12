@@ -41,8 +41,11 @@ RTTY_SHIFTS = (170, 200, 425, 450, 850)
 RTTY_BAUDS = (45.45, 50.0, 75.0)
 # Share of the start bits followed by a whole Baudot frame. Real RTTY is near
 # 1; other FSK keyed at random gets a stop bit right half of the time at best.
-RTTY_MIN_FRAMED = 0.65
+RTTY_MIN_FRAMED = 0.7
 RTTY_MIN_FRAMES = 8
+# Between transmissions there is only noise, with many edges and no frames:
+# only stretches with this share of the signal's level count.
+RTTY_ON_LEVEL = 0.15
 WIDE_HZ = 100.0  # wider than this may be MFSK
 TRIAL_MIN_SCORE = 5.0  # sync signal/noise; pure noise stays below ~4
 TRIAL_SURE_SCORE = 6.0  # enough to stop before the last stage
@@ -305,14 +308,16 @@ def _has_baudot_frames(x: np.ndarray, mark: float, shift: int) -> bool:
             total = np.concatenate([[0], np.cumsum(x * np.exp(-2j * np.pi * tone * t))])
             energy.append(np.abs(total[bit:] - total[:-bit]) ** 2)  # one-bit window
         d = (energy[0] - energy[1]) / (energy[0] + energy[1] + 1e-20)
+        strength = np.maximum(energy[0], energy[1])
+        on = strength > RTTY_ON_LEVEL * np.percentile(strength, 90)
         for level in (d, -d):  # the sideband may be reversed
-            good, bad = _count_frames(level, bit)
+            good, bad = _count_frames(level, on, bit)
             if good >= RTTY_MIN_FRAMES and good >= RTTY_MIN_FRAMED * (good + bad):
                 return True
     return False
 
 
-def _count_frames(level: np.ndarray, bit: int) -> tuple[int, int]:
+def _count_frames(level: np.ndarray, on: np.ndarray, bit: int) -> tuple[int, int]:
     """(complete frames, broken ones) in `level` (+1 mark, -1 space), found
     the way a UART does it: from each mark-to-space edge."""
     edges = np.flatnonzero((level[:-1] >= 0.0) & (level[1:] < 0.0)) + 1
@@ -323,6 +328,9 @@ def _count_frames(level: np.ndarray, bit: int) -> tuple[int, int]:
         points = (start + np.arange(1, 8) * bit).astype(int)
         if points[-1] >= len(level):
             break
+        if not on[points].all():
+            i += 1
+            continue
         values = level[points]
         if values[0] < 0 < values[6] and np.abs(values).min() > 0.35:
             good += 1
