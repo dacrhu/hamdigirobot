@@ -106,11 +106,10 @@ class TxPanel(QGroupBox):
         self.tx_text_edit.setPlaceholderText("Type the text to send here…")
         self.tx_text_edit.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tx_text_edit.customContextMenuRequested.connect(self._show_tx_text_context_menu)
-        # Conventional for CW logging/keying software: the TX text is
-        # displayed in uppercase as it's typed/pasted, even though the
-        # encoder itself is already case-insensitive (tx.encoder upper()s
-        # each character regardless) -- this is purely so what's on screen
-        # matches what an operator expects to see being keyed out.
+        # In the modes without lower case (CW, RTTY, Contestia) the TX text is
+        # shown in upper case as it's typed/pasted -- what goes out; the
+        # other modes send it as typed (see set_uppercase).
+        self._uppercase = True
         self.tx_text_edit.textChanged.connect(self._force_tx_text_uppercase)
         text_send_row.addWidget(self.tx_text_edit, stretch=1)
 
@@ -265,15 +264,22 @@ class TxPanel(QGroupBox):
             self.stop_bits_combo.setCurrentIndex(index if index >= 0 else 1)
             self.stop_bits_combo.blockSignals(False)
 
-    def set_bpsk_mode(self, enabled: bool) -> None:
-        """BPSK63 look of the panel; call *after* set_rtty_mode(False). Fixed
-        symbol rate, no framing options: only the text and macros remain."""
+    def set_bpsk_mode(self, enabled: bool, label: str = "BPSK63") -> None:
+        """Look of the panel in the PSK and Olivia/Contestia modes; call
+        *after* set_rtty_mode(False). No speed or framing options here: only
+        the text and macros remain."""
         self.speed_caption.setVisible(not enabled)
         if not enabled:
             return
-        self.setTitle("TX — BPSK63")
+        self.setTitle(f"TX — {label}")
         for widget in (*self._cw_only_widgets, *self._rtty_only_widgets, self.baud_combo):
             widget.setVisible(False)
+
+    def set_uppercase(self, enabled: bool) -> None:
+        """Whether the TX text is forced to upper case. Turning it on also
+        converts what is already there."""
+        self._uppercase = enabled
+        self._force_tx_text_uppercase()
 
     def set_output_level_available(self, available: bool) -> None:
         """Over CAT-keyed CW no audio is played, so the level has no effect."""
@@ -364,6 +370,8 @@ class TxPanel(QGroupBox):
             self.tx_progress_label.setText("")
 
     def _force_tx_text_uppercase(self) -> None:
+        if not self._uppercase:
+            return
         text = self.tx_text_edit.toPlainText()
         upper = text.upper()
         if upper == text:

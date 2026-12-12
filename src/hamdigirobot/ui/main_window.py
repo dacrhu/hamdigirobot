@@ -17,25 +17,29 @@ from hamdigirobot.audio.capture import AudioCapture
 from hamdigirobot.config import AppConfig
 from hamdigirobot.decoder.bpsk_decoder import BpskDecoderCore
 from hamdigirobot.decoder.decoder import CwDecoder
+from hamdigirobot.decoder.mfsk_decoder import MfskDecoderCore
 from hamdigirobot.decoder.rtty_decoder import RttyDecoderCore
 from hamdigirobot.hamlib.ctypes_bindings import HamlibUnavailableError
 from hamdigirobot.hamlib.frequency_monitor import FrequencyMonitor
 from hamdigirobot.hamlib.rig_client import HamlibError, HamlibRig
 from hamdigirobot.hamlib.sideband import rig_modes_for
-from hamdigirobot.modes import ALL_MODES, BPSK63, CW, RTTY, mode_by_key
+from hamdigirobot.modes import ALL_MODES, CONTESTIA, CW, OLIVIA, PSK_BAUD, RTTY, mode_by_key
 from hamdigirobot.models.qso import QsoLoggingError, QsoRecord, build_qso_logger
 from hamdigirobot.tx.audio_backend import AudioTxBackend
 from hamdigirobot.tx.bpsk_backend import BpskAudioTxBackend
-from hamdigirobot.tx.bpsk_modulator import BAUD as BPSK63_BAUD
 from hamdigirobot.tx.backend import TxBackend
 from hamdigirobot.tx.encoder import manual_keying_jitter_from_level
 from hamdigirobot.tx.hamlib_backend import HamlibTxBackend
+from hamdigirobot.tx.mfsk_backend import MfskAudioTxBackend
 from hamdigirobot.tx.rtty_backend import RttyAudioTxBackend
 from hamdigirobot.tx.worker import TxWorker
 from hamdigirobot.ui.qso_panel import QsoPanel
 from hamdigirobot.ui.rx_panel import BANDWIDTH_SLIDER_STEPS_PER_BIN, RxPanel
 from hamdigirobot.ui.settings_dialog import SettingsDialog
 from hamdigirobot.ui.tx_panel import TxPanel
+
+
+MFSK_MODES = (OLIVIA, CONTESTIA)
 
 
 class MainWindow(QMainWindow):
@@ -176,6 +180,7 @@ class MainWindow(QMainWindow):
         self.tx_panel.baud_combo.currentIndexChanged.connect(self._on_rtty_controls_changed)
         self.tx_panel.stop_bits_combo.currentIndexChanged.connect(self._on_rtty_controls_changed)
         self.rx_panel.rtty_settings_changed.connect(self._on_rtty_controls_changed)
+        self.rx_panel.mfsk_settings_changed.connect(self._on_mfsk_controls_changed)
         self.rx_panel.sideband_chosen.connect(self._on_sideband_chosen)
         self.tx_panel.send_button.clicked.connect(self._on_tx_send_clicked)
         self.tx_panel.stop_button.clicked.connect(self._on_tx_stop_clicked)
@@ -187,6 +192,7 @@ class MainWindow(QMainWindow):
 
     def _apply_config_to_widgets(self) -> None:
         self.rx_panel.set_manual_sideband(self.config.cw_sideband)
+        self.rx_panel.mfsk_fast_checkbox.setChecked(self.config.mfsk_fast)
         self.rx_panel.input_level_slider.setValue(self.config.rx_input_gain_percent)
         self.tx_panel.output_level_slider.setValue(self.config.tx_output_level_percent)
         self._apply_mode_to_panels()
@@ -223,7 +229,8 @@ class MainWindow(QMainWindow):
         pitch vs. mark tone, which controls are shown. Also loads that
         mode's own tone into the pitch spinbox."""
         rtty = self._mode is RTTY
-        psk = self._mode is BPSK63
+        psk = self._mode.key in PSK_BAUD
+        mfsk = self._mode in MFSK_MODES
         # Read before touching the spinbox: switching its range can clamp
         # (and signal) the old mode's value into this mode's config field.
         pitch = self._pitch_from_config()
@@ -235,9 +242,17 @@ class MainWindow(QMainWindow):
             self.config.rtty_unshift_on_space,
         )
         self.tx_panel.set_rtty_mode(rtty, self.config.rtty_baud, self.config.rtty_stop_bits)
-        self.rx_panel.set_bpsk_mode(psk, BPSK63_BAUD)
-        self.tx_panel.set_bpsk_mode(psk)
+        self.rx_panel.set_bpsk_mode(psk, PSK_BAUD.get(self._mode.key, 0.0), self._mode.label)
+        self.tx_panel.set_bpsk_mode(psk or mfsk, self._mode.label)
+        if mfsk:
+            params = self.config.mfsk_params()
+            self.rx_panel.set_mfsk_mode(True, params.tones, params.bandwidth_hz, self._mode.label)
+        else:
+            self.rx_panel.set_mfsk_mode(False)
         self.rx_panel.pitch_spinbox.setValue(pitch)
+        self._apply_cw_sideband()
+        # PSK and Olivia have lower case (and in PSK it is faster to send).
+        self.tx_panel.set_uppercase(not (psk or self._mode is OLIVIA))
         self.setWindowTitle(f"HAM Digi Robot — {self._mode.label}")
         self._update_output_level_available()
         self._update_size_floors()
@@ -257,19 +272,24 @@ class MainWindow(QMainWindow):
             self._tx_backend.volume = percent / 100.0
 
     def _pitch_from_config(self) -> int:
-        """The pitch spinbox value (CW pitch / RTTY mark / BPSK63 carrier)
+        """The pitch spinbox value (CW pitch / RTTY mark / PSK carrier / Olivia,
+        Contestia centre)
         the current mode keeps in the config."""
         if self._mode is RTTY:
             return self.config.rtty_mark_hz
-        if self._mode is BPSK63:
+        if self._mode.key in PSK_BAUD:
             return self.config.bpsk_carrier_hz
+        if self._mode in MFSK_MODES:
+            return self.config.mfsk_center_hz
         return self.config.target_pitch_hz
 
     def _store_pitch(self, hz: int) -> None:
         if self._mode is RTTY:
             self.config.rtty_mark_hz = hz
-        elif self._mode is BPSK63:
+        elif self._mode.key in PSK_BAUD:
             self.config.bpsk_carrier_hz = hz
+        elif self._mode in MFSK_MODES:
+            self.config.mfsk_center_hz = hz
         else:
             self.config.target_pitch_hz = hz
 
@@ -294,7 +314,7 @@ class MainWindow(QMainWindow):
 
     def _apply_mode_to_rig(self) -> None:
         """Send the current operating mode's setting to the rig (CAT only):
-        CW -> CW, RTTY -> data-USB (Hamlib PKTUSB), falling back to USB.
+        CW -> CW, every sound-card mode -> data-USB (Hamlib PKTUSB), falling back to USB.
         Called at startup, on every mode change and when the rig connection
         settings change. Done by the frequency-monitor thread (it owns the
         CAT link); it leaves a rig that's already in the right mode alone,
@@ -317,7 +337,8 @@ class MainWindow(QMainWindow):
         self._apply_cw_sideband()
 
     def _apply_cw_sideband(self) -> None:
-        self.rx_panel.waterfall.set_sideband(self.rx_panel.sideband())
+        self.rx_panel.waterfall.set_sideband_labels(self._mode is CW)
+        self.rx_panel.waterfall.set_sideband(self.rx_panel.sideband() if self._mode is CW else None)
 
     def _sync_freq_monitor_target(self) -> None:
         """Tells the frequency-monitor thread what (if anything) to poll,
@@ -401,6 +422,22 @@ class MainWindow(QMainWindow):
         if self._decoder is not None:
             self._decoder.core.set_params(self.config.rtty_params())
             self._decoder.core.unshift_on_space = self.config.rtty_unshift_on_space
+            self._apply_effective_bandwidth()
+
+    def _on_mfsk_controls_changed(self) -> None:
+        """Tones / bandwidth / fast on the RX panel -> config (what the next send
+        uses) and the running RX decoder."""
+        if self._mode not in MFSK_MODES:
+            return
+        tones, bandwidth = self.rx_panel.mfsk_tones(), self.rx_panel.mfsk_bandwidth()
+        if self._mode is OLIVIA:
+            self.config.olivia_tones, self.config.olivia_bandwidth_hz = tones, bandwidth
+        else:
+            self.config.contestia_tones, self.config.contestia_bandwidth_hz = tones, bandwidth
+        self.config.mfsk_fast = self.rx_panel.mfsk_fast()
+        if self._decoder is not None:
+            self._decoder.core.set_params(self.config.mfsk_params())
+            self._decoder.core.set_fast(self.config.mfsk_fast)
             self._apply_effective_bandwidth()
 
     def _start_update_check(self) -> None:
@@ -487,6 +524,8 @@ class MainWindow(QMainWindow):
         self.rx_panel.waterfall.set_signal_width(hz)
 
     def _on_rx_wpm_changed(self, wpm: float) -> None:
+        if self._mode is not CW:
+            return  # queued from the CW decoder we just switched away from
         self.rx_panel.set_wpm(wpm)
         self._last_rx_wpm = wpm
         self.tx_panel.match_rx_speed_button.setEnabled(True)
@@ -520,13 +559,25 @@ class MainWindow(QMainWindow):
         capture.gain = self.config.rx_input_gain_percent / 100.0
         self._audio_capture = capture
 
-        if self._mode is BPSK63:
+        if self._mode in MFSK_MODES:
+            decoder = CwDecoder(
+                ring_buffer=capture.ring_buffer,
+                sample_rate=capture.samplerate,
+                core=MfskDecoderCore(
+                    sample_rate=capture.samplerate,
+                    params=self.config.mfsk_params(),
+                    fast=self.config.mfsk_fast,
+                    waterfall_half_span_hz=self.config.waterfall_half_span_hz,
+                ),
+            )
+        elif self._mode.key in PSK_BAUD:
             decoder = CwDecoder(
                 ring_buffer=capture.ring_buffer,
                 sample_rate=capture.samplerate,
                 core=BpskDecoderCore(
                     sample_rate=capture.samplerate,
                     carrier_hz=self.config.bpsk_carrier_hz,
+                    baud=PSK_BAUD[self._mode.key],
                     waterfall_half_span_hz=self.config.waterfall_half_span_hz,
                 ),
             )
@@ -655,7 +706,7 @@ class MainWindow(QMainWindow):
             callsign=callsign,
             freq_hz=freq_hz,
             mode=self._mode.adif_mode,
-            submode=self._mode.adif_submode,
+            submode=self.config.adif_submode(),
             rx_start=self.qso_panel.start_time_edit.dateTime().toPython(),
             rx_end=self.qso_panel.end_time_edit.dateTime().toPython(),
             rst_sent=self.qso_panel.fields["rst_sent"].text().strip(),
@@ -704,14 +755,20 @@ class MainWindow(QMainWindow):
             "RTTY",
         )
 
+    def _build_mfsk_tx_backend(self) -> TxBackend | None:
+        return self._build_modem_tx_backend(
+            lambda **kw: MfskAudioTxBackend(params=self.config.mfsk_params(), **kw), self._mode.label
+        )
+
     def _build_bpsk_tx_backend(self) -> TxBackend | None:
         # The carrier is the pitch spinbox (kept live in config.bpsk_carrier_hz).
         return self._build_modem_tx_backend(
-            lambda **kw: BpskAudioTxBackend(params=self.config.bpsk_params(), **kw), "BPSK63"
+            lambda **kw: BpskAudioTxBackend(params=self.config.bpsk_params(), **kw), self._mode.label
         )
 
     def _build_modem_tx_backend(self, make_backend, label: str) -> TxBackend | None:
-        """Shared setup of the sound-card modem modes (RTTY, BPSK63):
+        """Shared setup of the sound-card modem modes (RTTY, PSK, Olivia,
+        Contestia):
         output device and, with the Hamlib TX setting, CAT PTT.
         `make_backend(device=, route_to_pipewire_sink=, rig=)` builds the
         mode's backend."""
@@ -789,8 +846,10 @@ class MainWindow(QMainWindow):
         backend_name = self.config.tx_backend
         if self._mode is RTTY:
             backend = self._build_rtty_tx_backend()
-        elif self._mode is BPSK63:
+        elif self._mode.key in PSK_BAUD:
             backend = self._build_bpsk_tx_backend()
+        elif self._mode in MFSK_MODES:
+            backend = self._build_mfsk_tx_backend()
         elif backend_name == "hamlib":
             backend = self._build_hamlib_tx_backend()
         else:
@@ -801,8 +860,10 @@ class MainWindow(QMainWindow):
         backend.volume = self.config.tx_output_level_percent / 100.0
         if self._mode is RTTY:
             wpm = self.tx_panel.current_baud()
-        elif self._mode is BPSK63:
-            wpm = BPSK63_BAUD
+        elif self._mode.key in PSK_BAUD:
+            wpm = PSK_BAUD[self._mode.key]
+        elif self._mode in MFSK_MODES:
+            wpm = self.config.mfsk_params().spacing_hz
         else:
             wpm = self.tx_panel.speed_spinbox.value()
         # Manual-keying jitter only means anything for the audio backend --

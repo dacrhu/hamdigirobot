@@ -6,9 +6,10 @@ receive over your radio's audio, and send back — straight from your
 computer. The window layout is the same in every mode; the mode-specific
 settings (speed, tones, …) change with the **Mode** menu.
 
-Modes so far: **CW** (Morse; audio sidetone or Hamlib CAT keying),
-**RTTY** (Baudot/ITA2 AFSK through the sound card, optional Hamlib CAT PTT)
-and **BPSK63** (PSK Varicode through the sound card, optional Hamlib CAT PTT).
+Modes so far: **CW** (Morse; audio sidetone or Hamlib CAT keying), **RTTY**
+(Baudot/ITA2 AFSK), **PSK31** / **BPSK63** (PSK Varicode), **Olivia** and
+**Contestia** (MFSK with error correction) — all but CW through the sound
+card, with optional Hamlib CAT PTT.
 
 ![HAM Digi Robot main window](assets/main_window.png)
 
@@ -49,7 +50,7 @@ into the matching mode over CAT, when a Hamlib connection is configured.
   100), mark tone (default 2125 Hz), shift (default 170 Hz), stop bits
   (1 / 1.5 / 2), reverse, unshift-on-space.
 
-**BPSK63** (PSK31 Varicode at 62.5 baud, through the sound card)
+**PSK31 / BPSK63** (PSK31 Varicode at 31.25 / 62.5 baud, through the sound card)
 - **Receive** — differential BPSK detector (one-symbol matched filter,
   automatic symbol timing and a few Hz of frequency tracking) feeding a
   Varicode decoder, with the same kind of level squelch as RTTY. The
@@ -57,7 +58,17 @@ into the matching mode over CAT, when a Hamlib connection is configured.
 - **Transmit** — raised-cosine-shaped phase reversals on a single audio
   carrier (the *Carrier* box, default 1000 Hz), optional CAT PTT (same rig
   as the TX tab; the rig goes to data-USB like in RTTY). Logged to ADIF as
-  `MODE=PSK`, `SUBMODE=BPSK63`.
+  `MODE=PSK`, `SUBMODE=PSK31` / `BPSK63`.
+
+**Olivia / Contestia** (Pawel Jalocha's MFSK modes, in the format of fldigi)
+- 4–64 tones in 125–2000 Hz; Gray-coded tones, Walsh–Hadamard block code
+  (Olivia: 7-bit characters in 64-symbol blocks; Contestia: 6-bit,
+  upper case, 32-symbol blocks).
+- **Receive** — soft-decision block decoder that finds the block timing and
+  the tuning error itself; squelch on its signal-to-noise ratio.
+- **Transmit** — single carrier audio with fldigi-style framing tones,
+  optional CAT PTT. Logged as `MODE=OLIVIA`, `SUBMODE=OLIVIA 32/1000` (etc.)
+  or `MODE=CONTESTI`.
 
 ### Common to all modes
 

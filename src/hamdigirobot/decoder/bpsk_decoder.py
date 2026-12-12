@@ -1,4 +1,4 @@
-"""BPSK63 receive pipeline: audio -> carrier phase per symbol -> differential
+"""BPSK31 / BPSK63 receive pipeline: audio -> carrier phase per symbol -> differential
 bits -> Varicode -> text.
 
 Qt-free and device-free (like `RttyDecoderCore`, whose tuning attributes it
@@ -8,8 +8,8 @@ unit-testable with synthetic audio from tx.bpsk_modulator.
 Detection
 ---------
 The 8 kHz decimated stream is mixed down by the carrier frequency and
-integrated over a sliding window of exactly one symbol (128 samples at
-62.5 baud). Every hop (1/16 symbol) that gives one complex value y.
+integrated over a sliding window of exactly one symbol (256 samples at
+31.25 baud, 128 at 62.5). Every hop (1/16 symbol) that gives one complex value y.
 
 Symbol timing
 -------------
@@ -67,8 +67,10 @@ class BpskDecoderCore:
         carrier_hz: float = 1000.0,
         waterfall_half_span_hz: int = 1000,
         squelch_ratio: float = 14.0,
+        baud: float = BAUD,
     ) -> None:
         self.sample_rate = sample_rate
+        self.baud = baud
         self.waterfall_half_span_hz = waterfall_half_span_hz
         self.squelch_ratio = squelch_ratio
         # CwDecoderCore-compatible no-op knobs.
@@ -78,10 +80,11 @@ class BpskDecoderCore:
 
         self._decimator = StreamingDecimator(input_rate=sample_rate)
         self._varicode = VaricodeDecoder()
-        self._window = int(round(PROCESSING_SAMPLE_RATE / BAUD))
+        self._window = int(round(PROCESSING_SAMPLE_RATE / baud))
         self._hop = self._window // HOPS_PER_SYMBOL
         hop_s = self._hop / PROCESSING_SAMPLE_RATE
         self._noise_alpha = float(np.exp(-hop_s / NOISE_SMOOTHING_S))
+        # Same limit in radians per symbol at every speed (8 Hz at 62.5 baud).
         self._afc_limit = 2.0 * np.pi * AFC_LIMIT_HZ / BAUD
 
         self._spectrum = SpectrumAnalyzer(sample_rate=PROCESSING_SAMPLE_RATE)
@@ -108,7 +111,7 @@ class BpskDecoderCore:
 
     @property
     def effective_bandwidth_hz(self) -> float:
-        return 2.0 * BAUD
+        return 2.0 * self.baud
 
     @property
     def current_wpm(self) -> float:

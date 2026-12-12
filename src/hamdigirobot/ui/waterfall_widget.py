@@ -122,6 +122,7 @@ class WaterfallWidget(QWidget):
         # CW: "LSB" / "USB" = only that side of the pitch is marked (the
         # radio's sideband); None = both (sideband unknown).
         self._sideband: str | None = None
+        self._sideband_labels = True
         self._squelch_open = True
         # Mouse drag of the marker: while dragging, only the *drawn* markers
         # shift (the view stays put); the pitch is applied on release.
@@ -165,6 +166,10 @@ class WaterfallWidget(QWidget):
         pitch marker."""
         self._rtty_tones = tones
         self._rtty_tolerance_hz = tolerance_hz
+
+    def set_sideband_labels(self, shown: bool) -> None:
+        """The "LSB"/"USB" captions on the two half-bands mean something in CW only."""
+        self._sideband_labels = shown
 
     def set_sideband(self, sideband: str | None) -> None:
         self._sideband = sideband if sideband in ("LSB", "USB") else None
@@ -334,14 +339,16 @@ class WaterfallWidget(QWidget):
             painter.setPen(QColor(255, 255, 255, 210))
             if show_lsb:
                 painter.fillRect(QRectF(left_x, 0, center_x - left_x, band_h), QColor(60, 140, 255, 45))
-                painter.drawText(
-                    QRectF(left_x, 2, center_x - left_x, label_h), Qt.AlignmentFlag.AlignCenter, "LSB"
-                )
+                if self._sideband_labels:
+                    painter.drawText(
+                        QRectF(left_x, 2, center_x - left_x, label_h), Qt.AlignmentFlag.AlignCenter, "LSB"
+                    )
             if show_usb:
                 painter.fillRect(QRectF(center_x, 0, right_x - center_x, band_h), QColor(255, 170, 40, 45))
-                painter.drawText(
-                    QRectF(center_x, 2, right_x - center_x, label_h), Qt.AlignmentFlag.AlignCenter, "USB"
-                )
+                if self._sideband_labels:
+                    painter.drawText(
+                        QRectF(center_x, 2, right_x - center_x, label_h), Qt.AlignmentFlag.AlignCenter, "USB"
+                    )
             painter.setPen(QPen(QColor(255, 0, 220), 2))
             edges = []
             if show_lsb:

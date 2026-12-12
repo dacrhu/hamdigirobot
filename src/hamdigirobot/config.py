@@ -17,14 +17,14 @@ from typing import Literal
 
 from hamdigirobot.hamlib.ctypes_bindings import RIG_MODEL_NETRIGCTL
 
-CONFIG_VERSION = 15
+CONFIG_VERSION = 16
 
 TxBackendName = Literal["audio", "hamlib"]
 SidebandChoice = Literal["lsb", "usb"]
 HamlibConnectionType = Literal["serial", "network"]
 LoggingMethod = Literal["file", "udp"]
 LoggingUdpFormat = Literal["adif", "wsjtx"]
-ModeName = Literal["cw", "rtty", "bpsk63"]
+ModeName = Literal["cw", "rtty", "psk31", "bpsk63", "olivia", "contestia"]
 
 
 def config_dir() -> Path:
@@ -85,10 +85,20 @@ class AppConfig:
     auto_rx_speed: bool = True  # RX keying speed auto-detected; else fixed at rx_speed_wpm
     rx_speed_wpm: int = 20
 
+    bpsk_carrier_hz: int = 1000  # PSK31/BPSK63 audio carrier (the pitch spinbox in those modes)
+
+    # Olivia / Contestia: the centre of the band (pitch spinbox), and each
+    # mode's own tone count and bandwidth.
+    mfsk_center_hz: int = 1500
+    olivia_tones: int = 32
+    olivia_bandwidth_hz: int = 1000
+    contestia_tones: int = 8
+    contestia_bandwidth_hz: int = 250
+    mfsk_fast: bool = False  # RX: shorter sync averaging, text sooner
+
     # RTTY (AFSK through the sound card). target_pitch_hz is the CW tone;
     # in RTTY mode the pitch spinbox edits rtty_mark_hz instead (the space
     # tone is mark + shift; "reverse" swaps which of the two means mark).
-    bpsk_carrier_hz: int = 1000  # BPSK63 audio carrier (the pitch spinbox in that mode)
     rtty_baud: float = 45.45
     rtty_shift_hz: int = 170
     rtty_mark_hz: int = 2125
@@ -161,10 +171,40 @@ class AppConfig:
         return cls(**filtered)
 
     def bpsk_params(self):
-        """The BPSK63 modem settings as a tx.bpsk_modulator.BpskParams."""
+        """The PSK31/BPSK63 modem settings (by the active mode) as a
+        tx.bpsk_modulator.BpskParams."""
+        from hamdigirobot.modes import BPSK63, PSK_BAUD
         from hamdigirobot.tx.bpsk_modulator import BpskParams
 
-        return BpskParams(freq_hz=float(self.bpsk_carrier_hz))
+        baud = PSK_BAUD.get(self.mode, PSK_BAUD[BPSK63.key])
+        return BpskParams(freq_hz=float(self.bpsk_carrier_hz), baud=baud)
+
+    def mfsk_params(self):
+        """The Olivia or Contestia (by the active mode) modem settings as a
+        tx.mfsk_modulator.MfskParams. Hand-edited nonsense falls back to the
+        defaults."""
+        from hamdigirobot.modes.mfsk_code import BANDWIDTH_CHOICES, TONE_CHOICES
+        from hamdigirobot.tx.mfsk_modulator import MfskParams, center_range
+
+        contestia = self.mode == "contestia"
+        tones = self.contestia_tones if contestia else self.olivia_tones
+        bandwidth = self.contestia_bandwidth_hz if contestia else self.olivia_bandwidth_hz
+        if tones not in TONE_CHOICES:
+            tones = 8 if contestia else 32
+        if bandwidth not in BANDWIDTH_CHOICES:
+            bandwidth = 250 if contestia else 1000
+        low, high = center_range(bandwidth)
+        return MfskParams(float(min(max(self.mfsk_center_hz, low), high)), tones, bandwidth, contestia)
+
+    def adif_submode(self) -> str:
+        """The ADIF SUBMODE of the active mode, "" for none."""
+        from hamdigirobot.modes import OLIVIA, mode_by_key
+
+        mode = mode_by_key(self.mode)
+        if mode is OLIVIA:
+            params = self.mfsk_params()
+            return f"OLIVIA {params.tones}/{params.bandwidth_hz}"
+        return mode.adif_submode
 
     def rtty_params(self):
         """The RTTY modem settings as a tx.rtty_modulator.RttyParams."""
@@ -250,6 +290,13 @@ def _migrate(data: dict) -> dict:
         data.setdefault("cw_sideband", "usb")
     if version < 15:
         data.setdefault("bpsk_carrier_hz", 1000)
+    if version < 16:
+        data.setdefault("mfsk_center_hz", 1500)
+        data.setdefault("olivia_tones", 32)
+        data.setdefault("olivia_bandwidth_hz", 1000)
+        data.setdefault("contestia_tones", 8)
+        data.setdefault("contestia_bandwidth_hz", 250)
+        data.setdefault("mfsk_fast", False)
     if data.get("cw_sideband") not in ("lsb", "usb"):
         data["cw_sideband"] = "usb"  # e.g. an "auto" from a development build
     if version < CONFIG_VERSION:

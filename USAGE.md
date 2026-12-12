@@ -5,7 +5,7 @@ instructions, see [README.md](README.md).
 
 ## Modes
 
-**Mode** menu: CW, RTTY or BPSK63. The panels keep their layout; in RTTY the
+**Mode** menu: CW, RTTY, PSK31, BPSK63, Olivia or Contestia. The panels keep their layout; in RTTY the
 *Pitch* box becomes the **mark tone** (the space tone is mark + shift, the
 waterfall marker sits between the two), the speed controls become a
 **baud rate** selector, and the CW-only controls (automatic speed,
@@ -22,12 +22,26 @@ around each transmission, with *Audio (sound card)* the rig must be keyed
 by VOX / the audio itself. You can't
 change mode while transmitting.
 
-In **BPSK63** the *Pitch* box becomes the **carrier** frequency (the waterfall
+In **PSK31** and **BPSK63** the *Pitch* box becomes the **carrier** frequency (the waterfall
 marker sits on it; the decoder follows a few Hz of mistuning); there is
-nothing else to set — the speed is fixed (62.5 baud) and the CW/RTTY
+nothing else to set — the speed is fixed (31.25 / 62.5 baud) and the CW/RTTY
 controls are hidden. Squelch, audio devices and PTT work as in RTTY. Type
 plain text (upper and lower case are both sent; Enter = new line); the
 code table covers ASCII up to `z` (no `{ | } ~`).
+
+In **Olivia** and **Contestia** the *Pitch* box becomes the **centre** of the
+signal (the waterfall tints its whole width), and *Tones / width* picks the
+variant, e.g. 8 / 250 Hz or 32 / 1000 Hz. **Both stations must use the same
+variant.** Each mode remembers its own. The decoder tolerates a mistuning of
+up to ±4 tone spacings. These modes send in blocks, so text arrives **late**
+and keeps coming after the other station has stopped: by default about 3.5
+blocks after a block has arrived (about 7 s in Olivia 8/250 or 32/1000, much
+longer in the narrow variants with many tones). Tick **Fast** for about 1.5
+blocks (3 s); the price is roughly 1 dB of sensitivity at the very limit.
+Switching it restarts the reception. Contestia is
+twice as fast but upper case only; Olivia sends upper and lower case ASCII
+(no accented letters in either). Squelch 14 is a good default; 0 prints
+garbage on noise. These modes are used on USB; there is no reverse option.
 
 ## Receive (RX panel)
 
@@ -73,6 +87,12 @@ Locator is always forced to upper case.
   failing.
 
 ## Transmit (TX panel)
+
+- **Upper / lower case** — in PSK31, BPSK63 and Olivia the text goes out as
+  you type it (lower case is noticeably faster in PSK). In CW, RTTY and
+  Contestia, which have no lower case, the box turns everything into capitals.
+  The built-in quick-button texts are written in capitals; right-click a
+  button to rewrite it in lower case.
 
 - **Quick Buttons** — eight macro buttons in two sets of four, each
   following the QSO flow (CQ, reply, report, bye): **F1–F4** and

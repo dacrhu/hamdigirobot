@@ -23,9 +23,15 @@ class ModeSpec:
 
 CW = ModeSpec("cw", "CW", "CW")
 RTTY = ModeSpec("rtty", "RTTY", "RTTY")
+PSK31 = ModeSpec("psk31", "PSK31", "PSK", "PSK31")
 BPSK63 = ModeSpec("bpsk63", "BPSK63", "PSK", "BPSK63")
+# The Olivia submode ("OLIVIA 8/250") depends on the settings, see AppConfig.adif_submode.
+OLIVIA = ModeSpec("olivia", "Olivia", "OLIVIA")
+CONTESTIA = ModeSpec("contestia", "Contestia", "CONTESTI")  # ADIF's spelling
 
-ALL_MODES: list[ModeSpec] = [CW, RTTY, BPSK63]
+PSK_BAUD = {PSK31.key: 31.25, BPSK63.key: 62.5}
+
+ALL_MODES: list[ModeSpec] = [CW, RTTY, PSK31, BPSK63, OLIVIA, CONTESTIA]
 _BY_KEY = {m.key: m for m in ALL_MODES}
 
 

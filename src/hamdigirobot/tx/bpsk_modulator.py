@@ -1,9 +1,9 @@
-"""BPSK63 modulator: Varicode bits -> a single phase-modulated carrier.
+"""BPSK31 / BPSK63 modulator: Varicode bits -> a single phase-modulated carrier.
 
 Pure numpy (no Qt/audio device), also the signal source of the decoder's
 synthetic tests.
 
-BPSK63 = 62.5 symbols/s. A 0 bit is a 180-degree phase reversal, a 1 bit
+PSK31 = 31.25 symbols/s, BPSK63 = 62.5. A 0 bit is a 180-degree phase reversal, a 1 bit
 keeps the phase. The baseband is sum_k a_k * g(t - centre_k) with a_k = +-1
 (the carrier's sign in symbol k) and g(x) = (1 + cos(pi x)) / 2 on |x| < 1
 (x in symbol times): a raised-cosine envelope that is exactly flat while

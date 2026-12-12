@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hamdigirobot.modes.mfsk_code import BANDWIDTH_CHOICES, TONE_CHOICES
+from hamdigirobot.tx.mfsk_modulator import center_range
 from hamdigirobot.ui.form_helpers import FIELD_BLOCK_SPACING, SETTINGS_COLUMN_WIDTH, inline_field, layout_widgets
 from hamdigirobot.ui.qso_fields import QSO_FIELDS
 from hamdigirobot.ui.selection_popup import SelectionMacroPopup
@@ -72,6 +74,9 @@ class RxPanel(QGroupBox):
     # Any of the RTTY-only controls (shift / reverse / UOS) was changed by
     # the operator; read the new values via rtty_shift() etc.
     rtty_settings_changed = Signal()
+    # Olivia/Contestia tones, bandwidth or "fast" changed by the operator; read
+    # them via mfsk_tones() / mfsk_bandwidth() / mfsk_fast().
+    mfsk_settings_changed = Signal()
     # The operator picked LSB/USB for the CW waterfall marker: "lsb"/"usb".
     sideband_chosen = Signal(str)
 
@@ -198,6 +203,31 @@ class RxPanel(QGroupBox):
         self.rtty_shift_spinbox.valueChanged.connect(self._on_rtty_controls_changed)
         self.rtty_reverse_checkbox.toggled.connect(self._on_rtty_controls_changed)
         self.rtty_uos_checkbox.toggled.connect(self._on_rtty_controls_changed)
+
+        # Olivia/Contestia-only controls, shared by RX and TX like the shift.
+        self.mfsk_tones_combo = QComboBox(self)
+        for tones in TONE_CHOICES:
+            self.mfsk_tones_combo.addItem(str(tones), userData=tones)
+        self.mfsk_bandwidth_combo = QComboBox(self)
+        for bandwidth in BANDWIDTH_CHOICES:
+            self.mfsk_bandwidth_combo.addItem(f"{bandwidth} Hz", userData=bandwidth)
+        mfsk_row = QHBoxLayout()
+        mfsk_row.addWidget(self.mfsk_tones_combo)
+        mfsk_row.addWidget(self.mfsk_bandwidth_combo, stretch=1)
+        mfsk_block = inline_field("Tones / width:", mfsk_row, self)
+        controls_layout.addLayout(mfsk_block)
+        self.mfsk_fast_checkbox = QCheckBox("Fast (less sensitive)", self)
+        self.mfsk_fast_checkbox.setToolTip(
+            "Checked: text appears about 1.5 code blocks late instead of 3.5, "
+            "but very weak signals decode a little worse. Receive only."
+        )
+        controls_layout.addWidget(self.mfsk_fast_checkbox)
+        self.mfsk_fast_checkbox.toggled.connect(lambda _on: self.mfsk_settings_changed.emit())
+        self._mfsk_only_widgets: list[QWidget] = [*layout_widgets(mfsk_block), self.mfsk_fast_checkbox]
+        for widget in self._mfsk_only_widgets:
+            widget.setVisible(False)
+        self.mfsk_tones_combo.currentIndexChanged.connect(self._on_mfsk_controls_changed)
+        self.mfsk_bandwidth_combo.currentIndexChanged.connect(self._on_mfsk_controls_changed)
 
         self.rx_speed_spinbox = QSpinBox(self)
         self.rx_speed_spinbox.setRange(RX_SPEED_MIN_WPM, RX_SPEED_MAX_WPM)
@@ -452,14 +482,14 @@ class RxPanel(QGroupBox):
             self._on_auto_bandwidth_toggled(self.auto_bandwidth_checkbox.isChecked())
         self._update_waterfall_marker()
 
-    def set_bpsk_mode(self, enabled: bool, baud: float = 62.5) -> None:
-        """BPSK63 look of the panel; call *after* set_rtty_mode(False), which
-        resets the CW layout this builds on. One carrier (the pitch
+    def set_bpsk_mode(self, enabled: bool, baud: float = 62.5, label: str = "BPSK63") -> None:
+        """PSK31/BPSK63 look of the panel; call *after* set_rtty_mode(False),
+        which resets the CW layout this builds on. One carrier (the pitch
         spinbox), so none of the CW or RTTY-specific controls apply."""
         if not enabled:
             return
         self._rtty_mode = False
-        self.setTitle("RX — BPSK63")
+        self.setTitle(f"RX — {label}")
         self.pitch_caption.setText("Carrier (Hz):")
         self.wpm_caption.setText("RX speed:")
         self.pitch_spinbox.setRange(*RTTY_PITCH_RANGE)
@@ -468,6 +498,44 @@ class RxPanel(QGroupBox):
         self._marker_offset_hz = 0.0
         self.wpm_label.setText(f"{baud:g} baud")
         self._update_waterfall_marker()
+
+    def set_mfsk_mode(self, enabled: bool, tones: int = 32, bandwidth: int = 1000, label: str = "Olivia") -> None:
+        """Olivia/Contestia look of the panel; call *after* set_rtty_mode(False)
+        and set_bpsk_mode. The pitch spinbox is the centre of the band."""
+        for widget in self._mfsk_only_widgets:
+            widget.setVisible(enabled)
+        if not enabled:
+            return
+        self.setTitle(f"RX — {label}")
+        self.pitch_caption.setText("Centre (Hz):")
+        self.wpm_caption.setText("RX speed:")
+        for widget in (*self._cw_only_widgets, *self._rtty_only_widgets):
+            widget.setVisible(False)
+        self._marker_offset_hz = 0.0
+        # Programmatic load of the saved values: no change signals.
+        for combo, value in ((self.mfsk_tones_combo, tones), (self.mfsk_bandwidth_combo, bandwidth)):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(0, combo.findData(value)))
+            combo.blockSignals(False)
+        self._apply_mfsk_values()
+
+    def mfsk_tones(self) -> int:
+        return int(self.mfsk_tones_combo.currentData())
+
+    def mfsk_fast(self) -> bool:
+        return self.mfsk_fast_checkbox.isChecked()
+
+    def mfsk_bandwidth(self) -> int:
+        return int(self.mfsk_bandwidth_combo.currentData())
+
+    def _apply_mfsk_values(self) -> None:
+        self.pitch_spinbox.setRange(*center_range(self.mfsk_bandwidth()))
+        self.wpm_label.setText(f"{self.mfsk_bandwidth() / self.mfsk_tones():g} baud")
+        self._update_waterfall_marker()
+
+    def _on_mfsk_controls_changed(self, *_args: object) -> None:
+        self._apply_mfsk_values()
+        self.mfsk_settings_changed.emit()
 
     def set_rtty_baud(self, baud: float) -> None:
         self.wpm_label.setText(f"{baud:g} baud")
