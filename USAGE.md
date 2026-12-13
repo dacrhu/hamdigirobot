@@ -5,7 +5,9 @@ instructions, see [README.md](README.md).
 
 ## Modes
 
-**Mode** menu: CW, RTTY, PSK31, BPSK63, Olivia or Contestia. The panels keep their layout; in RTTY the
+The **Mode** menu has two groups: *Transmit and receive* (CW, RTTY, PSK31,
+BPSK63, Olivia, Contestia) and *Receive only* (SITOR-B / NAVTEX). In a
+receive-only mode there is no TX panel, as in SWL mode. The panels keep their layout; in RTTY the
 *Pitch* box becomes the **mark tone** (the space tone is mark + shift, the
 waterfall marker sits between the two), the speed controls become a
 **baud rate** selector, and the CW-only controls (automatic speed,
@@ -43,6 +45,25 @@ twice as fast but upper case only; Olivia sends upper and lower case ASCII
 (no accented letters in either). Squelch 14 is a good default; 0 prints
 garbage on noise. These modes are used on USB; there is no reverse option.
 
+**SITOR-B / NAVTEX** (receive only) is the broadcast mode of the maritime
+safety messages: navigation and weather warnings in English on **518 kHz**,
+in national languages on 490 kHz, also on 4209.5 kHz; other SITOR FEC and
+AMTOR FEC transmissions decode too. Tune in USB so that the two tones fall
+around the *Centre* frequency (dial 1.7 kHz below the channel for the default
+1700 Hz, e.g. 516.3 kHz), or drag the marker onto them, within about 40 Hz.
+Speed (100 baud), shift (170 Hz) and sideband are automatic, and there is no
+squelch setting: text appears only while the decoder is synchronised to a
+transmission (green dot). Every character is sent twice; `*` marks one which
+neither copy could give. NAVTEX stations send in scheduled slots, so the
+frequency is often quiet.
+
+## SWL mode
+
+The **SWL Mode** button (right end of the menu bar, also in the Mode menu)
+is for listening only: the TX panel is removed, a running transmission is
+stopped, and nothing can be sent until you switch it off. It is remembered
+across restarts.
+
 ## Auto detect
 
 Drag the waterfall marker onto a signal and, **while the station is
@@ -52,7 +73,7 @@ pitch / carrier / centre to the signal and, for RTTY and Olivia/Contestia,
 sets the shift or the tones / bandwidth. Press the button again to cancel;
 moving the pitch, changing mode or sending cancels too.
 
-- CW, PSK31, BPSK63 and RTTY take about 6 s.
+- CW, PSK31, BPSK63, RTTY and SITOR-B / NAVTEX take about 6 s.
 - Olivia and Contestia look alike on the waterfall, so every plausible variant
   is trial-decoded: usually 8–13 s, up to about 30 s.
 - The result is shown in a popup: the mode it switched to, or what else it
@@ -61,7 +82,9 @@ moving the pitch, changing mode or sending cancels too.
   a rig on a usual FT8 / FT4 / WSPR frequency is reported as such.
 - If it isn't sure it changes nothing and says *not recognised*.
 - RTTY is recognised by its characters too, at 45.45, 50 or 75 baud; other
-  two-tone signals (SITOR, ARQ, PACTOR…) are not taken for it.
+  two-tone signals (ARQ, PACTOR…) are not taken for it.
+- SITOR-B / NAVTEX is recognised by decoding it: its characters' two copies
+  have to agree.
 - CW needs a few letters of Morse timing within the 6 s; very uneven keying
   may be reported as not recognised.
 - The RTTY baud rate and *Reverse* setting are left as they are.

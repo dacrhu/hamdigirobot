@@ -62,9 +62,15 @@ több állomás egyszerre. Detektor módosítása után élő jelen is ellenőri
 
 - THROB → PSK31: egyes szakaszai azonosak az üresjáratú PSK31-gyel.
 - Coquelet → RTTY.
+- POL-ARQ a SITOR-B-t rövid szakaszokon becsapja (ugyanaz a kód); a felismerő
+  ezért a DX/RX példányok egyezését is megköveteli.
 - Időjelek és jeladók (BPC, JJY, WWVB, Sonne, NDB), OPERA, CIS-40.5, Link-11,
   HP Laptop → CW: lassú vagy Morse-szerű billentyűzés.
 - A CW-ellenőrzés élő CW jelen még nincs kipróbálva.
 
-Következő lépés: új névadó detektorok (SITOR-B/NAVTEX, ALE, MFSK,
-DominoEX/THOR, VARA, PACTOR), mind külön branchben.
+A dekódolható módokat váltható módként vesszük fel; ami csak vehető, az
+`ModeSpec.can_transmit=False`. Kész: SITOR-B/NAVTEX (élő NAVTEX jelen még
+nincs kipróbálva).
+
+Következő lépés: új detektorok / módok (ALE, MFSK, DominoEX/THOR, VARA,
+PACTOR), mind külön branchben.

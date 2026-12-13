@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 from hamdigirobot.decoder.morse_table import CHAR_TO_MORSE
+from hamdigirobot.modes.ccir476 import ALPHA, REP, encode_text
 
 RAMP_MS = 4.0  # raised-cosine edge ramp, avoids key-click artifacts
 
@@ -91,3 +92,17 @@ def generate_morse_audio(
     if noise_amplitude > 0:
         audio = audio + rng.normal(0, noise_amplitude, size=audio.shape).astype(np.float32)
     return audio
+
+
+def synthesize_sitor_b(text, center_hz, sample_rate, reverse=False, phasing=20):
+    """SITOR-B audio: `text` in CCIR 476 with mode B's time diversity, after
+    `phasing` DX/RX pairs, as 100 baud FSK with 170 Hz shift."""
+    dx = [REP] * phasing + encode_text(text) + [ALPHA] * 2
+    codes = []
+    for j, code in enumerate(dx + [ALPHA] * 2):
+        codes.append(code if j < len(dx) else ALPHA)
+        codes.append(dx[j - 2] if j - 2 >= phasing else ALPHA)
+    bits = np.array([code >> i & 1 for code in codes for i in range(7)], dtype=bool)
+    keyed = np.repeat(bits != reverse, sample_rate // 100)
+    frequency = center_hz + np.where(keyed, 85.0, -85.0)
+    return (0.8 * np.sin(2 * np.pi * np.cumsum(frequency) / sample_rate)).astype(np.float32)

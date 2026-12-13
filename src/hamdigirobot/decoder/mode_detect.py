@@ -7,8 +7,11 @@ returns a `Detection` once it has decided (or given up).
    marker, and simple features tell the narrow modes apart:
    - RTTY: two tones which are on alternately, framed as Baudot characters,
    - PSK31 / BPSK63: a narrow carrier whose power pulses at the symbol rate,
-   - CW: a narrow carrier that is keyed on and off.
-2. While trial decoding, RTTY is looked for again in the longer audio.
+   - CW: a narrow carrier that is keyed on and off,
+   - SITOR-B / NAVTEX: two tones 170 Hz apart on which the decoder
+     synchronises (tried before RTTY, which looks the same in the spectrum).
+2. While trial decoding, RTTY and SITOR-B are looked for again in the longer
+   audio.
 3. A wide signal may be Olivia or Contestia. These look alike in the
    spectrum, so every plausible variant is trial-decoded (MfskDecoderCore)
    until one of them clearly synchronises.
@@ -25,6 +28,8 @@ import numpy as np
 
 from hamdigirobot.decoder.mfsk_decoder import MfskDecoderCore
 from hamdigirobot.decoder.other_modes import analytic_band, find_ft, find_sstv, is_voice, mode_for_dial
+from hamdigirobot.decoder.sitor_decoder import SHIFT_HZ as SITOR_SHIFT_HZ
+from hamdigirobot.decoder.sitor_decoder import SitorDecoderCore
 from hamdigirobot.dsp.tone_detector import PROCESSING_SAMPLE_RATE as RATE
 from hamdigirobot.dsp.tone_detector import StreamingDecimator
 from hamdigirobot.modes.mfsk_code import BANDWIDTH_CHOICES, TONE_CHOICES
@@ -47,6 +52,12 @@ RTTY_MIN_FRAMES = 10
 # Between transmissions there is only noise, with many edges and no frames:
 # only stretches with this share of the signal's level count.
 RTTY_ON_LEVEL = 0.15
+# Shifts _find_two_tones may report for SITOR's 170 Hz. The decoder has to see
+# this many DX/RX pairs in synchronisation (one per 0.14 s), with this share of
+# them agreeing: ARQ modes using the same code can fool it for a while.
+SITOR_FOUND_SHIFTS = (170, 200)
+SITOR_MIN_PAIRS = 20
+SITOR_MIN_AGREEING = 0.75
 # Squaring BPSK removes its modulation and leaves steady lines: BPSK scores
 # above 1 on _squared_coherence, PSK with more phases stays well below.
 PSK_MIN_COHERENCE = 0.9
@@ -102,7 +113,7 @@ class ModeDetector:
             return self._classify(np.concatenate(self._chunks))
         if self.seconds < TRIAL_STAGES_SECONDS[self._stage]:
             return None
-        return self._find_rtty_again() or self._judge_trials()
+        return self._find_fsk_again() or self._judge_trials()
 
     # -- spectrum stage ---------------------------------------------------
 
@@ -132,6 +143,9 @@ class ModeDetector:
         fsk = _find_two_tones(x, freqs, power, peak, floor)
         if fsk is not None:
             mark, shift = fsk
+            sitor = self._find_sitor(audio, mark, shift)
+            if sitor is not None:
+                return sitor
             if _has_baudot_frames(x, mark, shift):
                 return _rtty_detection(mark, shift)
             # Some other FSK, so not CW or PSK; MFSK can still look like this.
@@ -171,7 +185,17 @@ class ModeDetector:
             return near
         return peak
 
-    def _find_rtty_again(self) -> Detection | None:
+    def _find_sitor(self, audio: np.ndarray, mark: float, shift: int) -> Detection | None:
+        if shift not in SITOR_FOUND_SHIFTS:
+            return None
+        center = mark + SITOR_SHIFT_HZ / 2.0
+        core = SitorDecoderCore(self.sample_rate, center)
+        core.process_block(audio)
+        if core.pairs < SITOR_MIN_PAIRS or core.agreeing_pairs < SITOR_MIN_AGREEING * core.pairs:
+            return None
+        return Detection("sitorb", f"SITOR-B / NAVTEX at {center:.0f} Hz", pitch_hz=round(center))
+
+    def _find_fsk_again(self) -> Detection | None:
         """RTTY often needs longer than the first look: an over ends, or fades
         or another station get in the way. Try all the audio and its end."""
         audio = np.concatenate(self._chunks)
@@ -184,7 +208,12 @@ class ModeDetector:
             if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
                 continue
             fsk = _find_two_tones(x, freqs, power, peak, floor)
-            if fsk is not None and _has_baudot_frames(x, *fsk):
+            if fsk is None:
+                continue
+            sitor = self._find_sitor(part, *fsk)
+            if sitor is not None:
+                return sitor
+            if _has_baudot_frames(x, *fsk):
                 return _rtty_detection(*fsk)
         return None
 

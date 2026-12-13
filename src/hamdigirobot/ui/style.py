@@ -159,6 +159,22 @@ QPushButton#stopButton {{
 QPushButton#stopButton:hover {{ background-color: {_STOP_HOVER}; }}
 QPushButton#stopButton:disabled {{ background-color: {_DISABLED_BG}; color: {_DISABLED_FG}; }}
 
+/* ---- SWL mode switch, in the menu bar's corner: red while the
+   transmitter is off ---- */
+QPushButton#swlButton {{
+    background-color: palette(button);
+    border: 1px solid {_SEPARATOR_COLOR};
+    border-radius: 4px;
+    padding: 1px 10px;
+    margin-right: 6px;
+}}
+QPushButton#swlButton:checked {{
+    background-color: {_STOP_COLOR};
+    border-color: {_STOP_COLOR};
+    color: #ffffff;
+    font-weight: 600;
+}}
+
 /* ---- Auto detect, floating on the (always dark) waterfall ---- */
 QPushButton#detectButton {{
     background-color: rgba(20, 24, 32, 190);
@@ -178,6 +194,7 @@ QPushButton[role="macro"] {{
 }}
 QPushButton[role="macro"]:hover {{ border-color: rgba(255, 255, 255, 160); }}
 {_macro_button_rules()}
+QPushButton[role="macro"][macroShade]:disabled {{ background-color: {_DISABLED_BG}; color: {_DISABLED_FG}; }}
 
 /* ---- Secondary/utility buttons (rescan, refresh, test connection, "match
    RX speed", ...): deliberately understated relative to Send/Stop/macro

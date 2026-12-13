@@ -8,7 +8,7 @@ from hamdigirobot.modes.baudot import encode_text
 from hamdigirobot.tx.bpsk_modulator import BpskParams, synthesize as synthesize_psk
 from hamdigirobot.tx.mfsk_modulator import MfskParams, synthesize as synthesize_mfsk
 from hamdigirobot.tx.rtty_modulator import RttyParams, synthesize as synthesize_rtty
-from tests.synth import generate_morse_audio
+from tests.synth import generate_morse_audio, synthesize_sitor_b
 
 SAMPLE_RATE = 48_000
 TEXT = "CQ CQ CQ DE HG7WHD HG7WHD PSE K. THE QUICK BROWN FOX 599 73 "
@@ -61,6 +61,14 @@ def test_irregular_keying_is_not_cw():
 def test_psk(key, baud, text):
     result = _detect(synthesize_psk(text, BpskParams(1100, baud)).samples, 1140)
     assert result.mode == key and abs(result.pitch_hz - 1100) <= 5
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("snr_db", [0.0, 15.0])
+def test_sitor_b(reverse, snr_db):
+    wave = synthesize_sitor_b(TEXT, 1700, SAMPLE_RATE, reverse=reverse)
+    result = _detect(wave, 1710, snr_db)
+    assert result.mode == "sitorb" and abs(result.pitch_hz - 1700) <= 8
 
 
 @pytest.mark.parametrize("shift", [170, 425, 850])

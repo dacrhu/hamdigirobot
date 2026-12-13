@@ -1,6 +1,7 @@
 # HAM Digi Robot
 
-A desktop multi-mode amateur radio digital transceiver application,
+A desktop multi-mode radio digital transceiver application for radio
+amateurs and short wave listeners,
 forked from [CW Robot](https://github.com/dacrhu/cwrobot): decode what you
 receive over your radio's audio, and send back — straight from your
 computer. The window layout is the same in every mode; the mode-specific
@@ -9,7 +10,8 @@ settings (speed, tones, …) change with the **Mode** menu.
 Modes so far: **CW** (Morse; audio sidetone or Hamlib CAT keying), **RTTY**
 (Baudot/ITA2 AFSK), **PSK31** / **BPSK63** (PSK Varicode), **Olivia** and
 **Contestia** (MFSK with error correction) — all but CW through the sound
-card, with optional Hamlib CAT PTT.
+card, with optional Hamlib CAT PTT. Receive only: **SITOR-B / NAVTEX**. An
+**SWL mode** switch turns the transmitter off altogether.
 
 ![HAM Digi Robot main window](assets/main_window.png)
 
@@ -70,10 +72,18 @@ into the matching mode over CAT, when a Hamlib connection is configured.
   optional CAT PTT. Logged as `MODE=OLIVIA`, `SUBMODE=OLIVIA 32/1000` (etc.)
   or `MODE=CONTESTI`.
 
+**SITOR-B / NAVTEX** (receive only; CCIR 476, 100 baud, 170 Hz shift)
+- Maritime safety messages (518 / 490 / 4209.5 kHz) and other SITOR FEC.
+  Automatic synchronisation and sideband, both copies of each character
+  combined. Logged as `MODE=TOR`, `SUBMODE=SITORB`.
+
 ### Common to all modes
 
+- **SWL mode** — one button removes the TX panel; nothing can be sent.
+
 - **Auto detect** — one button recognises the mode of the signal at the
-  waterfall marker (CW, RTTY, PSK31, BPSK63, Olivia or Contestia, including
+  waterfall marker (CW, RTTY, PSK31, BPSK63, Olivia, Contestia or SITOR-B /
+  NAVTEX, including
   RTTY shift and Olivia/Contestia variant) and switches to it
 
 - **Macros** — eight customizable quick-text buttons (CQ, reply, report,

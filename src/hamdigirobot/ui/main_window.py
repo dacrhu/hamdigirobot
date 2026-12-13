@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import QMainWindow, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMainWindow, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from hamdigirobot import macros
 from hamdigirobot.audio import devices as audio_devices
@@ -21,11 +21,12 @@ from hamdigirobot.decoder.mfsk_decoder import MfskDecoderCore
 from hamdigirobot.decoder.mode_detect import Detection
 from hamdigirobot.decoder.mode_detect_worker import ModeDetectWorker
 from hamdigirobot.decoder.rtty_decoder import RttyDecoderCore
+from hamdigirobot.decoder.sitor_decoder import SitorDecoderCore
 from hamdigirobot.hamlib.ctypes_bindings import HamlibUnavailableError
 from hamdigirobot.hamlib.frequency_monitor import FrequencyMonitor
 from hamdigirobot.hamlib.rig_client import HamlibError, HamlibRig
 from hamdigirobot.hamlib.sideband import rig_modes_for
-from hamdigirobot.modes import ALL_MODES, CONTESTIA, CW, OLIVIA, PSK_BAUD, RTTY, mode_by_key
+from hamdigirobot.modes import ALL_MODES, CONTESTIA, CW, OLIVIA, PSK_BAUD, RTTY, SITORB, mode_by_key
 from hamdigirobot.models.qso import QsoLoggingError, QsoRecord, build_qso_logger
 from hamdigirobot.tx.audio_backend import AudioTxBackend
 from hamdigirobot.tx.bpsk_backend import BpskAudioTxBackend
@@ -259,13 +260,34 @@ class MainWindow(QMainWindow):
             self.rx_panel.set_mfsk_mode(True, params.tones, params.bandwidth_hz, self._mode.label)
         else:
             self.rx_panel.set_mfsk_mode(False)
+        self.rx_panel.set_sitor_mode(self._mode is SITORB, self._mode.label)
         self.rx_panel.pitch_spinbox.setValue(pitch)
         self._apply_cw_sideband()
         # PSK and Olivia have lower case (and in PSK it is faster to send).
-        self.tx_panel.set_uppercase(not (psk or self._mode is OLIVIA))
-        self.setWindowTitle(f"HAM Digi Robot — {self._mode.label}")
+        # (A receive-only mode leaves the text alone.)
+        self.tx_panel.set_uppercase(self._mode.can_transmit and not (psk or self._mode is OLIVIA))
         self._update_output_level_available()
+        self._update_tx_availability()
+
+    def _update_tx_availability(self) -> None:
+        """No TX panel in SWL mode or in a receive-only mode."""
+        swl = self.config.swl_mode
+        available = self._mode.can_transmit and not swl
+        self.tx_panel.setVisible(available)
+        self.tx_panel.setEnabled(available)  # and its shortcuts
+        suffix = " (SWL mode)" if swl else ""
+        self.setWindowTitle(f"HAM Digi Robot — {self._mode.label}{suffix}")
         self._update_size_floors()
+
+    def _set_swl_mode(self, enabled: bool) -> None:
+        self.config.swl_mode = enabled
+        self.config.save()  # a safety switch: don't lose it if we crash
+        for control in (self._swl_button, self._swl_action):
+            control.setChecked(enabled)
+        if enabled:
+            self._on_tx_stop_clicked()
+        self._update_tx_availability()
+        self.statusBar().showMessage("SWL mode: the transmitter is off." if enabled else "SWL mode off.")
 
     def _update_output_level_available(self) -> None:
         # CW over CAT sends no audio at all.
@@ -287,6 +309,8 @@ class MainWindow(QMainWindow):
         the current mode keeps in the config."""
         if self._mode is RTTY:
             return self.config.rtty_mark_hz
+        if self._mode is SITORB:
+            return self.config.sitor_center_hz
         if self._mode.key in PSK_BAUD:
             return self.config.bpsk_carrier_hz
         if self._mode in MFSK_MODES:
@@ -296,6 +320,8 @@ class MainWindow(QMainWindow):
     def _store_pitch(self, hz: int) -> None:
         if self._mode is RTTY:
             self.config.rtty_mark_hz = hz
+        elif self._mode is SITORB:
+            self.config.sitor_center_hz = hz
         elif self._mode.key in PSK_BAUD:
             self.config.bpsk_carrier_hz = hz
         elif self._mode in MFSK_MODES:
@@ -382,19 +408,43 @@ class MainWindow(QMainWindow):
         mode_group = QActionGroup(self)
         mode_group.setExclusive(True)
         self._mode_actions: dict[str, QAction] = {}
-        for mode in ALL_MODES:
-            action = QAction(mode.label, self)
-            action.setCheckable(True)
-            action.setChecked(mode is self._mode)
-            action.triggered.connect(lambda _checked=False, key=mode.key: self._set_mode(key))
-            mode_group.addAction(action)
-            mode_menu.addAction(action)
-            self._mode_actions[mode.key] = action
+        for heading, can_transmit in (("Transmit and receive", True), ("Receive only", False)):
+            if not can_transmit:
+                mode_menu.addSeparator()
+            # A disabled entry, not addSection: not every style shows its text.
+            mode_menu.addAction(heading).setEnabled(False)
+            for mode in ALL_MODES:
+                if mode.can_transmit != can_transmit:
+                    continue
+                action = QAction(mode.label, self)
+                action.setCheckable(True)
+                action.setChecked(mode is self._mode)
+                action.triggered.connect(lambda _checked=False, key=mode.key: self._set_mode(key))
+                mode_group.addAction(action)
+                mode_menu.addAction(action)
+                self._mode_actions[mode.key] = action
         mode_menu.addSeparator()
         detect_action = QAction("&Auto detect", self)
         detect_action.setShortcut(QKeySequence("Ctrl+D"))
         detect_action.triggered.connect(self._toggle_mode_detection)
         mode_menu.addAction(detect_action)
+        # Also here: a native (global) menu bar doesn't show corner widgets.
+        mode_menu.addSeparator()
+        self._swl_action = QAction("S&WL mode (never transmit)", self)
+        self._swl_action.setCheckable(True)
+        self._swl_action.setChecked(self.config.swl_mode)
+        self._swl_action.triggered.connect(self._set_swl_mode)
+        mode_menu.addAction(self._swl_action)
+
+        self._swl_button = QPushButton("SWL Mode", menu_bar)
+        self._swl_button.setObjectName("swlButton")
+        self._swl_button.setCheckable(True)
+        self._swl_button.setChecked(self.config.swl_mode)
+        self._swl_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._swl_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._swl_button.setToolTip("Short wave listening: switches the transmitter off, so nothing can be sent.")
+        self._swl_button.clicked.connect(self._set_swl_mode)
+        menu_bar.setCornerWidget(self._swl_button)
 
         settings_menu = menu_bar.addMenu("&Settings")
         open_settings_action = QAction("&Open Settings…", self)
@@ -706,6 +756,16 @@ class MainWindow(QMainWindow):
                     waterfall_half_span_hz=self.config.waterfall_half_span_hz,
                 ),
             )
+        elif self._mode is SITORB:
+            decoder = CwDecoder(
+                ring_buffer=capture.ring_buffer,
+                sample_rate=capture.samplerate,
+                core=SitorDecoderCore(
+                    sample_rate=capture.samplerate,
+                    center_hz=self.config.sitor_center_hz,
+                    waterfall_half_span_hz=self.config.waterfall_half_span_hz,
+                ),
+            )
         elif self._mode is RTTY:
             decoder = CwDecoder(
                 ring_buffer=capture.ring_buffer,
@@ -958,6 +1018,8 @@ class MainWindow(QMainWindow):
         return backend
 
     def _on_tx_send_clicked(self) -> None:
+        if self.config.swl_mode or not self._mode.can_transmit:
+            return  # the panel is off too; nothing may key the rig
         self._cancel_mode_detection()  # it must not switch mode mid-send
         if self._tx_thread is not None:
             return  # a send is already in progress; the button is disabled but guard anyway

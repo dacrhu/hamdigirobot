@@ -17,7 +17,7 @@ from typing import Literal
 
 from hamdigirobot.hamlib.ctypes_bindings import RIG_MODEL_NETRIGCTL
 
-CONFIG_VERSION = 16
+CONFIG_VERSION = 17
 
 TxBackendName = Literal["audio", "hamlib"]
 SidebandChoice = Literal["lsb", "usb"]
@@ -95,6 +95,12 @@ class AppConfig:
     contestia_tones: int = 8
     contestia_bandwidth_hz: int = 250
     mfsk_fast: bool = False  # RX: shorter sync averaging, text sooner
+
+    # SITOR-B / NAVTEX (receive only): the middle of the two tones.
+    sitor_center_hz: int = 1700
+
+    # SWL mode: the transmitter is off, whatever the mode.
+    swl_mode: bool = False
 
     # RTTY (AFSK through the sound card). target_pitch_hz is the CW tone;
     # in RTTY mode the pitch spinbox edits rtty_mark_hz instead (the space
@@ -297,6 +303,9 @@ def _migrate(data: dict) -> dict:
         data.setdefault("contestia_tones", 8)
         data.setdefault("contestia_bandwidth_hz", 250)
         data.setdefault("mfsk_fast", False)
+    if version < 17:
+        data.setdefault("sitor_center_hz", 1700)
+        data.setdefault("swl_mode", False)
     if data.get("cw_sideband") not in ("lsb", "usb"):
         data["cw_sideband"] = "usb"  # e.g. an "auto" from a development build
     if version < CONFIG_VERSION:

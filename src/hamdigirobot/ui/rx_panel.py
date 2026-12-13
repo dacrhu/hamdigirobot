@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hamdigirobot.decoder.sitor_decoder import BAUD as SITOR_BAUD
+from hamdigirobot.decoder.sitor_decoder import SHIFT_HZ as SITOR_SHIFT_HZ
 from hamdigirobot.modes.mfsk_code import BANDWIDTH_CHOICES, TONE_CHOICES
 from hamdigirobot.tx.mfsk_modulator import center_range
 from hamdigirobot.ui.form_helpers import FIELD_BLOCK_SPACING, SETTINGS_COLUMN_WIDTH, inline_field, layout_widgets
@@ -108,7 +110,8 @@ class RxPanel(QGroupBox):
         self.detect_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.detect_button.setToolTip(
             "Listens to the signal at the waterfall marker and switches to its "
-            "mode: CW, RTTY, PSK31, BPSK63, Olivia or Contestia. Takes 6-30 s. "
+            "mode: CW, RTTY, PSK31, BPSK63, Olivia, Contestia or SITOR-B / "
+            "NAVTEX. Takes 6-30 s. "
             "Press it while the station is transmitting."
         )
         corner = QHBoxLayout(self.waterfall)
@@ -176,6 +179,7 @@ class RxPanel(QGroupBox):
         self._marker_offset_hz = 0.0
         self._rtty_shift_hz = 170.0
         self._rtty_reverse = False
+        self._sitor_mode = False
         self.pitch_spinbox.valueChanged.connect(self._update_waterfall_marker)
         # Dragging the waterfall marker retunes the pitch/carrier.
         self.waterfall.marker_moved.connect(self._on_waterfall_marker_moved)
@@ -387,6 +391,11 @@ class RxPanel(QGroupBox):
 
     def _update_waterfall_marker(self, *_args: object) -> None:
         self.waterfall.set_target_pitch(self.pitch_spinbox.value() + self._marker_offset_hz)
+        if self._sitor_mode:
+            center = float(self.pitch_spinbox.value())
+            half = SITOR_SHIFT_HZ / 2.0
+            self.waterfall.set_rtty_tones([("LOW", center - half), ("HIGH", center + half)])
+            return
         if not self._rtty_mode:
             self.waterfall.set_rtty_tones(None)
             return
@@ -533,6 +542,27 @@ class RxPanel(QGroupBox):
             combo.setCurrentIndex(max(0, combo.findData(value)))
             combo.blockSignals(False)
         self._apply_mfsk_values()
+
+    def set_sitor_mode(self, enabled: bool, label: str = "SITOR-B / NAVTEX") -> None:
+        """SITOR-B look of the panel; call *after* the other set_*_mode. The
+        pitch spinbox is the middle of the two tones. Nothing to set: speed
+        and shift are fixed, the sideband and the squelch are automatic."""
+        self._sitor_mode = enabled
+        self.squelch_slider.setEnabled(not enabled)
+        self.squelch_slider.setToolTip(
+            "Not used: text appears only while synchronised to a transmission." if enabled else ""
+        )
+        if enabled:
+            self._rtty_mode = False
+            self.setTitle(f"RX — {label}")
+            self.pitch_caption.setText("Centre (Hz):")
+            self.wpm_caption.setText("RX speed:")
+            self.pitch_spinbox.setRange(*RTTY_PITCH_RANGE)
+            for widget in (*self._cw_only_widgets, *self._rtty_only_widgets):
+                widget.setVisible(False)
+            self._marker_offset_hz = 0.0
+            self.wpm_label.setText(f"{SITOR_BAUD:g} baud")
+        self._update_waterfall_marker()
 
     def mfsk_tones(self) -> int:
         return int(self.mfsk_tones_combo.currentData())
