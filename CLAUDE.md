@@ -9,6 +9,8 @@ Felhasználói leírás: `README.md`, `USAGE.md`.
 - Verzió egy helyen: `src/hamdigirobot/__init__.py`. A tag puszta semver
   (pl. `0.3.0`, `v` nélkül), és a tag push GitHub Release-t épít.
 - Kód, kommentek, commit üzenetek és felhasználói doksi: angolul.
+- Új mód: egy sor a `README.md` mód-táblázatában (RX/TX), a részletek a
+  `MODES.md`-be, a kezelés a `USAGE.md`-be.
 - Commit, push, tag, release csak kérésre.
 
 ## Branch-ek
