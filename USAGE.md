@@ -112,6 +112,9 @@ moving the pitch, changing mode or sending cancels too.
 - Synchronous FSK (two tones keyed at 50, 75, 100, 150 or 200 baud with no
   start / stop bits, typically military or utility data) is named with its
   speed and shift, after about 30 s. There is no text to decode in it for us.
+  At 50 baud with a shift near 200 Hz it is named "probably CIS-50-50". That
+  is a guess from speed and shift alone: other links share them, and nothing
+  here shows who sends it or whether it is encrypted.
 - SITOR-B / NAVTEX is recognised by decoding it: its characters' two copies
   have to agree.
 - CW needs a few letters of Morse timing within the 6 s; very uneven keying

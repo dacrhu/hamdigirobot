@@ -75,6 +75,12 @@ RTTY_ON_LEVEL = 0.15
 # also fits the multiples of its rate.
 SYNC_BAUDS = (50.0, 75.0, 100.0, 150.0, 200.0)
 SYNC_BLOCK_SECONDS = 4.0
+# Of the synchronous links, 50 Bd with about 200 Hz shift is named CIS-50-50.
+TONE_SMOOTH_HZ = 40.0
+TONE_REFINE_HZ = 40.0  # how far the real tones may be from the first estimate
+CIS_BAUD = 50.0
+CIS_SHIFT_HZ = 200
+CIS_SHIFT_TOLERANCE_HZ = 30
 SYNC_MIN_LOCK = 0.75
 SYNC_MIN_EDGES = 40  # per block
 # Share of the intervals between tone changes which are a single symbol (half
@@ -298,12 +304,21 @@ class ModeDetector:
             return None
         audio = np.concatenate(self._chunks)
         x = StreamingDecimator(input_rate=self.sample_rate).process(audio).astype(np.float64)
-        mark, shift = self._fsk
-        baud = _sync_baud(x, mark, shift)
+        baud = None
+        # The tones found in the first look can be some Hz off (and the shift
+        # snapped to a usual one), which the symbol clock search can't take.
+        for mark, shift in (_refined_tones(x, *self._fsk), self._fsk):
+            baud = _sync_baud(x, mark, shift)
+            if baud is not None:
+                break
         if baud is None:
             return None
         name = f"Synchronous FSK, {baud:g} Bd"
         message = f"synchronous FSK data, {baud:g} baud, shift {shift} Hz (not RTTY)"
+        if baud == CIS_BAUD and abs(shift - CIS_SHIFT_HZ) <= CIS_SHIFT_TOLERANCE_HZ:
+            # (Only the public speed and shift are checked, hence "probably".)
+            name += ", probably CIS-50-50"
+            message += ", probably CIS-50-50 (judged by speed and shift alone)"
         return Detection(None, message, other=name)
 
     def _strongest(self, freqs: np.ndarray, power: np.ndarray, band: np.ndarray, search_hz: float) -> int | None:
@@ -500,6 +515,26 @@ def _tone_balance(x: np.ndarray, mark: float, shift: int, bit: int) -> tuple[np.
     return d, strength > RTTY_ON_LEVEL * np.percentile(strength, 90)
 
 
+def _refined_tones(x: np.ndarray, mark: float, shift: int) -> tuple[float, int]:
+    """The two tones' own peaks in the average spectrum, near the given ones."""
+    freqs, power = _average_spectrum(x)
+    # Keyed tones are as wide as the symbol rate: find the hump first, then the
+    # line on top of it.
+    size = max(int(round(TONE_SMOOTH_HZ / (freqs[1] - freqs[0]))), 1)
+    smooth = np.convolve(power, np.ones(size) / size, mode="same")
+
+    def peak(near: float) -> float:
+        found = np.flatnonzero(np.abs(freqs - near) <= TONE_REFINE_HZ)
+        hump = freqs[found[smooth[found].argmax()]]
+        found = np.flatnonzero(np.abs(freqs - hump) <= TONE_SMOOTH_HZ / 2)
+        return float(freqs[found[power[found].argmax()]])
+
+    low, high = peak(mark), peak(mark + shift)
+    if abs((high - low) - shift) > TONE_REFINE_HZ:
+        return mark, shift
+    return low, int(round(high - low))
+
+
 def _sync_baud(x: np.ndarray, mark: float, shift: int) -> float | None:
     """The symbol rate, when the two tones carry synchronous data."""
     size = int(SYNC_BLOCK_SECONDS * RATE)
@@ -522,14 +557,16 @@ def _sync_baud(x: np.ndarray, mark: float, shift: int) -> float | None:
             return None
         for data in ASYNC_DATA_BITS:
             for level in (d, -d):
-                good, bad = _count_frames(level, on, bit, data)
+                good, bad = _count_frames(level, on, bit, data, skip_reversals=True)
                 if good >= RTTY_MIN_FRAMES and good >= RTTY_MIN_FRAMED * (good + bad):
                     return None
         return baud
     return None
 
 
-def _count_frames(level: np.ndarray, on: np.ndarray, bit: int, data: int = 5) -> tuple[int, int]:
+def _count_frames(
+    level: np.ndarray, on: np.ndarray, bit: int, data: int = 5, skip_reversals: bool = False
+) -> tuple[int, int]:
     """(complete frames, broken ones) in `level` (+1 mark, -1 space), found
     the way a UART does it: from each mark-to-space edge."""
     edges = np.flatnonzero((level[:-1] >= 0.0) & (level[1:] < 0.0)) + 1
@@ -545,7 +582,9 @@ def _count_frames(level: np.ndarray, on: np.ndarray, bit: int, data: int = 5) ->
             continue
         values = level[points]
         if values[0] < 0 < values[-1] and np.abs(values).min() > 0.35:
-            good += 1
+            # An idling link's reversals fit any even framing: not evidence.
+            if not (skip_reversals and (np.sign(values[1:]) != np.sign(values[:-1])).all()):
+                good += 1
             i = int(np.searchsorted(edges, start + (data + 2) * bit))
         else:
             bad += 1
