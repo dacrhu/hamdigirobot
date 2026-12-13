@@ -3,6 +3,7 @@ at least name them. Only ones with a clear signature are attempted:
 
 - FT8 / FT4: frequency shifting at their own symbol rate, constant power,
 - SSTV: 1200 Hz sync pulses at a known line period,
+- STANAG 4285: a wide signal which repeats every 106.67 ms,
 - voice: several harmonics of a low pitch at once,
 - any of FT8 / FT4 / WSPR: the rig is on their well-known frequency.
 
@@ -36,6 +37,18 @@ SSTV_LINES = {
     "PD180": 0.7541,
     "PD240": 1.000,
 }
+
+
+# STANAG 4285 (serial HF modem, 2400 Bd): every 106.67 ms frame of 256 symbols
+# starts with the same 80, and has the same 48 probe symbols in it.
+STANAG4285_FRAME = 256 / 2400  # seconds
+STANAG4285_MIN_REPEAT = 0.25  # correlation from frame to frame
+# The frame's correlation against the best at any other lag from 5 ms on:
+# short periods, other frames, and narrow signals (it dies away slowly).
+STANAG4285_MIN_DOMINANCE = 1.5
+# The same pattern is in every frame, so three frames on it can't be stronger
+# (margin for noise). Other frames that 106.67 ms divides into are.
+STANAG4285_LATER_MARGIN = 0.03
 
 
 def mode_for_dial(dial_hz: float | None) -> str | None:
@@ -90,6 +103,28 @@ def find_wefax(x: np.ndarray, peak_hz: float) -> tuple[float, bool] | None:
         return None
     main = hz[np.abs(hz - shade) < FAX_SHADE_HZ]
     return peak_hz + float(np.median(main)), bool(below > above)
+
+
+def is_stanag4285(x: np.ndarray) -> bool:
+    """A wide signal with STANAG 4285's frame period."""
+    lag = round(STANAG4285_FRAME * RATE)
+    if len(x) < 8 * lag:
+        return False
+    # The analytic signal of the SSB passband: its correlation is an envelope,
+    # whatever the carrier's frequency.
+    z = analytic_band(x, 1800.0, 1600.0)
+    spectrum = np.fft.fft(z, 2 * len(z))
+    correlation = np.abs(np.fft.ifft(np.abs(spectrum) ** 2)[: 4 * lag])
+    # Normalised, allowing for the shorter overlap at longer lags.
+    r = correlation / (correlation[0] + 1e-12) * len(z) / (len(z) - np.arange(4 * lag))
+    # A sample either way: the frame is not a whole number of samples.
+    on, later = (float(r[d - 1 : d + 2].max()) for d in (lag, 3 * lag))
+    other = max(r[int(0.005 * RATE) : lag - 12].max(), r[lag + 12 : lag + 100].max())
+    return bool(
+        on >= STANAG4285_MIN_REPEAT
+        and on >= STANAG4285_MIN_DOMINANCE * other
+        and on >= later - STANAG4285_LATER_MARGIN
+    )
 
 
 def analytic_band(x: np.ndarray, center_hz: float, half_width_hz: float) -> np.ndarray:

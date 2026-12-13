@@ -59,7 +59,7 @@ mode over CAT, when a Hamlib connection is configured. See
 - **Auto detect** — one button recognises which of the modes above the signal
   at the waterfall marker is (including RTTY shift and Olivia/Contestia
   variant) and switches to it. It also names some signals it can't decode:
-  FT8, FT4, SSTV, voice.
+  FT8, FT4, SSTV, voice, and (probably) STANAG 4285.
 - **Macros** — eight customizable quick-text buttons (CQ, reply, report,
   sign-off × 2, renamable, on F1–F8; F12 sends, Esc stops, F9 logs).
 - **QSO logging** — one click logs the current contact (ADIF `MODE` follows the active mode) to an ADIF file

@@ -8,7 +8,12 @@ from hamdigirobot.modes.baudot import encode_text
 from hamdigirobot.tx.bpsk_modulator import BpskParams, synthesize as synthesize_psk
 from hamdigirobot.tx.mfsk_modulator import MfskParams, synthesize as synthesize_mfsk
 from hamdigirobot.tx.rtty_modulator import RttyParams, synthesize as synthesize_rtty
-from tests.synth import generate_morse_audio, synthesize_sitor_b, synthesize_wefax
+from tests.synth import (
+    generate_morse_audio,
+    synthesize_serial_modem,
+    synthesize_sitor_b,
+    synthesize_wefax,
+)
 
 SAMPLE_RATE = 48_000
 TEXT = "CQ CQ CQ DE HG7WHD HG7WHD PSE K. THE QUICK BROWN FOX 599 73 "
@@ -164,6 +169,28 @@ def test_sstv_is_named(line_s):
 def test_voice_is_named():
     result = _detect(_voice(), 600)
     assert (result.mode, result.other) == (None, "Voice (SSB)")
+
+
+@pytest.mark.parametrize("carrier", [1200.0, 1800.0])
+def test_stanag4285_is_named(carrier):
+    wave = synthesize_serial_modem(10, SAMPLE_RATE, carrier_hz=carrier)
+    result = _detect(wave, carrier, snr_db=5.0)
+    assert (result.mode, result.other) == (None, "probably STANAG 4285")
+
+
+@pytest.mark.parametrize("frame_symbols", [0, 480])  # no frame; 200 ms
+def test_other_serial_modem_is_not_stanag4285(frame_symbols):
+    wave = synthesize_serial_modem(10, SAMPLE_RATE, frame_symbols=frame_symbols)
+    assert "4285" not in _detect(wave, 1800, snr_db=5.0).other
+
+
+def test_short_period_is_not_stanag4285():
+    """Repeats every 106.67 ms only because it repeats every 13.33 ms."""
+    t = np.arange(SAMPLE_RATE * 16 // 10) / SAMPLE_RATE  # 15 frames
+    rng = np.random.default_rng(3)
+    wave = sum(np.sin(2 * np.pi * f * t + rng.uniform(0, 6.3)) for f in range(600, 3000, 75))
+    wave = 0.8 * wave / np.abs(wave).max()
+    assert "4285" not in _detect(wave, 1800, snr_db=10.0).other
 
 
 def test_carrier_is_named():
