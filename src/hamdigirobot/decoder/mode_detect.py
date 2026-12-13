@@ -17,7 +17,8 @@ returns a `Detection` once it has decided (or given up).
    spectrum, so every plausible variant is trial-decoded (MfskDecoderCore)
    until one of them clearly synchronises.
 
-Some modes we can't decode are named (see other_modes); anything else is
+Some modes we can't decode are named (see other_modes, and synchronous FSK
+once everything else has failed); anything else is
 reported as not recognised: better no switch than a wrong one.
 """
 
@@ -67,6 +68,20 @@ RTTY_MIN_FRAMES = 10
 # Between transmissions there is only noise, with many edges and no frames:
 # only stretches with this share of the signal's level count.
 RTTY_ON_LEVEL = 0.15
+# Synchronous FSK (no start / stop bits; military and utility links) is only
+# named. Its tone changes all fall on one symbol clock: the share of them that
+# does, in blocks short enough for the clock not to drift. Ascending: a signal
+# also fits the multiples of its rate.
+SYNC_BAUDS = (50.0, 75.0, 100.0, 150.0, 200.0)
+SYNC_BLOCK_SECONDS = 4.0
+SYNC_MIN_LOCK = 0.75
+SYNC_MIN_EDGES = 40  # per block
+# Share of the intervals between tone changes which are a single symbol (half
+# in random data). Almost none: the clock found is a multiple of the real one,
+# as with two stations taking turns, half a symbol apart.
+SYNC_MIN_SINGLES = 0.15
+# Start / stop framing with any of these character lengths means it isn't.
+ASYNC_DATA_BITS = (5, 6, 7, 8)
 # Shifts _find_two_tones may report for SITOR's 170 Hz. The decoder has to see
 # this many DX/RX pairs in synchronisation (one per 0.14 s), with this share of
 # them agreeing: ARQ modes using the same code can fool it for a while.
@@ -108,6 +123,7 @@ class ModeDetector:
         self._chunks: list[np.ndarray] = []
         self._samples = 0
         self._spectrum_done = False
+        self._fsk: tuple[float, int] | None = None  # two tones: mark, shift
         self._trials: list[tuple[MfskParams, MfskDecoderCore]] = []
         self._trial_fed = 0  # chunks already given to the trial decoders
         self._stage = 0
@@ -160,6 +176,7 @@ class ModeDetector:
         width = high - low
         fsk = _find_two_tones(x, freqs, power, peak, floor)
         if fsk is not None:
+            self._fsk = fsk
             mark, shift = fsk
             sitor = self._find_sitor(audio, mark, shift)
             if sitor is not None:
@@ -255,7 +272,21 @@ class ModeDetector:
                 return sitor
             if _has_baudot_frames(x, *fsk):
                 return _rtty_detection(*fsk)
+            self._fsk = fsk
         return None
+
+    def _find_sync_fsk(self) -> Detection | None:
+        if self._fsk is None:
+            return None
+        audio = np.concatenate(self._chunks)
+        x = StreamingDecimator(input_rate=self.sample_rate).process(audio).astype(np.float64)
+        mark, shift = self._fsk
+        baud = _sync_baud(x, mark, shift)
+        if baud is None:
+            return None
+        name = f"Synchronous FSK, {baud:g} Bd"
+        message = f"synchronous FSK data, {baud:g} baud, shift {shift} Hz (not RTTY)"
+        return Detection(None, message, other=name)
 
     def _strongest(self, freqs: np.ndarray, power: np.ndarray, band: np.ndarray, search_hz: float) -> int | None:
         found = np.flatnonzero(band & (np.abs(freqs - self.marker_hz) <= search_hz))
@@ -319,6 +350,9 @@ class ModeDetector:
                 bandwidth_hz=params.bandwidth_hz,
             )
         if last:
+            sync = self._find_sync_fsk()
+            if sync is not None:
+                return sync
             return Detection(None, f"signal about {self._width_hz:.0f} Hz wide, but not decodable as Olivia or Contestia")
         return None
 
@@ -404,16 +438,9 @@ def _has_baudot_frames(x: np.ndarray, mark: float, shift: int) -> bool:
     """Two alternating tones are only RTTY if they carry its characters: start
     bit (space), 5 data bits, stop bit (mark), at one of the amateur speeds.
     SITOR, ARQ, PACTOR and other FSK don't."""
-    t = np.arange(len(x)) / RATE
     for baud in RTTY_BAUDS:
         bit = int(round(RATE / baud))
-        energy = []
-        for tone in (mark, mark + shift):
-            total = np.concatenate([[0], np.cumsum(x * np.exp(-2j * np.pi * tone * t))])
-            energy.append(np.abs(total[bit:] - total[:-bit]) ** 2)  # one-bit window
-        d = (energy[0] - energy[1]) / (energy[0] + energy[1] + 1e-20)
-        strength = np.maximum(energy[0], energy[1])
-        on = strength > RTTY_ON_LEVEL * np.percentile(strength, 90)
+        d, on = _tone_balance(x, mark, shift, bit)
         for level in (d, -d):  # the sideband may be reversed
             good, bad = _count_frames(level, on, bit)
             if good >= RTTY_MIN_FRAMES and good >= RTTY_MIN_FRAMED * (good + bad):
@@ -421,7 +448,49 @@ def _has_baudot_frames(x: np.ndarray, mark: float, shift: int) -> bool:
     return False
 
 
-def _count_frames(level: np.ndarray, on: np.ndarray, bit: int) -> tuple[int, int]:
+def _tone_balance(x: np.ndarray, mark: float, shift: int, bit: int) -> tuple[np.ndarray, np.ndarray]:
+    """Which tone is on in each one-bit window (+1 mark, -1 space), and
+    whether there is a signal at all."""
+    t = np.arange(len(x)) / RATE
+    energy = []
+    for tone in (mark, mark + shift):
+        total = np.concatenate([[0], np.cumsum(x * np.exp(-2j * np.pi * tone * t))])
+        energy.append(np.abs(total[bit:] - total[:-bit]) ** 2)
+    d = (energy[0] - energy[1]) / (energy[0] + energy[1] + 1e-20)
+    strength = np.maximum(energy[0], energy[1])
+    return d, strength > RTTY_ON_LEVEL * np.percentile(strength, 90)
+
+
+def _sync_baud(x: np.ndarray, mark: float, shift: int) -> float | None:
+    """The symbol rate, when the two tones carry synchronous data."""
+    size = int(SYNC_BLOCK_SECONDS * RATE)
+    for baud in SYNC_BAUDS:
+        bit = int(round(RATE / baud))
+        d, on = _tone_balance(x, mark, shift, bit)
+        edges = np.flatnonzero((np.diff(d >= 0.0)) & on[:-1])
+        # The transmitter's clock and ours differ a little.
+        rates = baud * np.linspace(0.997, 1.003, 61)
+        locks = []
+        for start in range(0, len(d) - size + 1, size):
+            block = edges[(edges >= start) & (edges < start + size)]
+            if len(block) >= SYNC_MIN_EDGES:
+                locks.append(np.abs(np.exp(2j * np.pi * np.outer(rates, block) / RATE).mean(axis=1)).max())
+        if not locks or np.median(locks) < SYNC_MIN_LOCK:
+            continue
+        intervals = np.diff(edges) / bit
+        intervals = intervals[intervals > 0.6]  # not the chatter of a noisy edge
+        if np.mean(intervals < 1.4) < SYNC_MIN_SINGLES:
+            return None
+        for data in ASYNC_DATA_BITS:
+            for level in (d, -d):
+                good, bad = _count_frames(level, on, bit, data)
+                if good >= RTTY_MIN_FRAMES and good >= RTTY_MIN_FRAMED * (good + bad):
+                    return None
+        return baud
+    return None
+
+
+def _count_frames(level: np.ndarray, on: np.ndarray, bit: int, data: int = 5) -> tuple[int, int]:
     """(complete frames, broken ones) in `level` (+1 mark, -1 space), found
     the way a UART does it: from each mark-to-space edge."""
     edges = np.flatnonzero((level[:-1] >= 0.0) & (level[1:] < 0.0)) + 1
@@ -429,16 +498,16 @@ def _count_frames(level: np.ndarray, on: np.ndarray, bit: int) -> tuple[int, int
     while i < len(edges):
         # The window is half over the start bit when the level crosses zero.
         start = edges[i] - bit / 2
-        points = (start + np.arange(1, 8) * bit).astype(int)
+        points = (start + np.arange(1, data + 3) * bit).astype(int)
         if points[-1] >= len(level):
             break
         if not on[points].all():
             i += 1
             continue
         values = level[points]
-        if values[0] < 0 < values[6] and np.abs(values).min() > 0.35:
+        if values[0] < 0 < values[-1] and np.abs(values).min() > 0.35:
             good += 1
-            i = int(np.searchsorted(edges, start + 7 * bit))
+            i = int(np.searchsorted(edges, start + (data + 2) * bit))
         else:
             bad += 1
             i += 1

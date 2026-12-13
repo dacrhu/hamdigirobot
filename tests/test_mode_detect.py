@@ -200,3 +200,36 @@ def test_mistuned_wefax_is_not_switched_to():
     result = _detect(wave, 1000.0, snr_db=10.0)
     assert result.mode is None and result.other == "WEFAX, mistuned"
     assert "1.3 kHz lower" in result.message
+
+
+def _binary_fsk(bits, baud, shift, mark=1240.0, rate=48_000):
+    """Phase-continuous two-tone keying of `bits`."""
+    index = (np.arange(int(len(bits) * rate / baud)) * baud / rate).astype(int)
+    hz = mark + shift * np.asarray(bits)[index]
+    return (0.5 * np.sin(2 * np.pi * np.cumsum(hz) / rate)).astype(np.float32)
+
+
+@pytest.mark.parametrize("baud, shift", [(75.0, 200), (50.0, 450), (100.0, 850)])
+def test_synchronous_fsk_is_named(baud, shift):
+    bits = np.random.default_rng(5).integers(0, 2, int(40 * baud))
+    result = _detect(_binary_fsk(bits, baud, shift), 1240 + shift / 2, snr_db=10.0)
+    assert (result.mode, result.other) == (None, f"Synchronous FSK, {baud:g} Bd")
+
+
+def test_start_stop_fsk_is_not_called_synchronous():
+    # 8-bit characters: not Baudot, but framed by a start and a stop bit.
+    rng = np.random.default_rng(6)
+    bits = [b for _ in range(int(40 * 75 / 10)) for b in (0, *rng.integers(0, 2, 8), 1)]
+    result = _detect(_binary_fsk(bits, 75.0, 200), 1340, snr_db=10.0)
+    assert not result.other.startswith("Synchronous")
+
+
+def test_half_symbol_offset_bursts_are_not_given_double_speed():
+    # Two stations taking turns, their 100 Bd clocks half a symbol apart: every
+    # tone change fits a 200 Bd clock, but nothing lasts one 200 Bd symbol.
+    rng = np.random.default_rng(7)
+    halves = []
+    for turn in range(100):
+        halves += [0] * (turn % 2) + list(np.repeat(rng.integers(0, 2, 40), 2))
+    result = _detect(_binary_fsk(halves, 200.0, 200), 1340, snr_db=10.0)
+    assert result.other != "Synchronous FSK, 200 Bd"
