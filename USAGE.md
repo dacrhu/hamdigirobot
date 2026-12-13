@@ -106,6 +106,9 @@ moving the pitch, changing mode or sending cancels too.
 - If it isn't sure it changes nothing and says *not recognised*.
 - RTTY is recognised by its characters too, at 45.45, 50 or 75 baud; other
   two-tone signals (ARQ, PACTOR…) are not taken for it.
+- A two-tone link which only alternates its tones (idling, 20–110 baud) is
+  named with its speed and shift. It carries no data while it does that. Not
+  found when the speed is high compared with the shift.
 - Synchronous FSK (two tones keyed at 50, 75, 100, 150 or 200 baud with no
   start / stop bits, typically military or utility data) is named with its
   speed and shift, after about 30 s. There is no text to decode in it for us.

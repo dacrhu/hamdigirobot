@@ -260,3 +260,16 @@ def test_half_symbol_offset_bursts_are_not_given_double_speed():
         halves += [0] * (turn % 2) + list(np.repeat(rng.integers(0, 2, 40), 2))
     result = _detect(_binary_fsk(halves, 200.0, 200), 1340, snr_db=10.0)
     assert result.other != "Synchronous FSK, 200 Bd"
+
+
+@pytest.mark.parametrize("baud, shift", [(41.67, 200), (50.0, 450), (75.0, 850)])
+def test_idling_fsk_is_named(baud, shift):
+    bits = np.arange(int(40 * baud)) % 2
+    result = _detect(_binary_fsk(bits, baud, shift), 1240 + shift / 2, snr_db=10.0)
+    assert (result.mode, result.other) == (None, f"Idling FSK, {baud:.3g} Bd")
+
+
+def test_random_fsk_is_not_called_idle():
+    bits = np.random.default_rng(8).integers(0, 2, int(40 * 41.67))
+    result = _detect(_binary_fsk(bits, 41.67, 200), 1340, snr_db=10.0)
+    assert not result.other.startswith("Idling")
