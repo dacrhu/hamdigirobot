@@ -52,6 +52,7 @@ macros, QSO logging).
 | SSTV | Slow-scan television pictures | ✅ | ❌ | ❌ |
 | STANAG 4285 | Serial HF modem; reported as *probably*, by its frame period | ✅ | ❌ | ❌ |
 | Synchronous FSK | Two-tone data without start / stop bits, 50–200 baud; speed and shift shown | ✅ | ❌ | ❌ |
+| Idling FSK | Two tones only alternating, 20–110 baud; speed and shift shown | ✅ | ❌ | ❌ |
 | Voice (SSB) | Speech | ✅ | ❌ | ❌ |
 | Unmodulated carrier | A steady tone | ✅ | ❌ | ❌ |
 

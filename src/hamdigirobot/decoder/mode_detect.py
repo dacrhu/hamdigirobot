@@ -17,7 +17,7 @@ returns a `Detection` once it has decided (or given up).
    spectrum, so every plausible variant is trial-decoded (MfskDecoderCore)
    until one of them clearly synchronises.
 
-Some modes we can't decode are named (see other_modes, and synchronous FSK
+Some modes we can't decode are named (see other_modes, idling FSK, and synchronous FSK
 once everything else has failed); anything else is
 reported as not recognised: better no switch than a wrong one.
 """
@@ -81,6 +81,11 @@ SYNC_MIN_EDGES = 40  # per block
 # in random data). Almost none: the clock found is a multiple of the real one,
 # as with two stations taking turns, half a symbol apart.
 SYNC_MIN_SINGLES = 0.15
+# A link with nothing to send often just alternates its two tones. Named when
+# nearly all the intervals between tone changes are equal (random data: half).
+REVERSAL_BAUDS = (20.0, 110.0)
+REVERSAL_MIN_REGULAR = 0.85
+REVERSAL_MIN_INTERVALS = 40
 # Start / stop framing with any of these character lengths means it isn't.
 ASYNC_DATA_BITS = (5, 6, 7, 8)
 # Shifts _find_two_tones may report for SITOR's 170 Hz. The decoder has to see
@@ -186,6 +191,10 @@ class ModeDetector:
             sitor = self._find_sitor(audio, mark, shift)
             if sitor is not None:
                 return sitor
+            # Before RTTY: reversals can happen to fit its framing.
+            idle = _find_reversals(x, mark, shift)
+            if idle is not None:
+                return idle
             if _has_baudot_frames(x, mark, shift):
                 return _rtty_detection(mark, shift)
             # Some other FSK, so not CW or PSK; MFSK can still look like this.
@@ -275,6 +284,10 @@ class ModeDetector:
             sitor = self._find_sitor(part, *fsk)
             if sitor is not None:
                 return sitor
+            # Before RTTY: reversals can happen to fit its framing.
+            idle = _find_reversals(x, *fsk)
+            if idle is not None:
+                return idle
             if _has_baudot_frames(x, *fsk):
                 return _rtty_detection(*fsk)
             self._fsk = fsk
@@ -365,6 +378,27 @@ class ModeDetector:
 def _rtty_detection(mark: float, shift: int) -> Detection:
     message = f"RTTY, mark {mark:.0f} Hz, shift {shift} Hz"
     return Detection("rtty", message, pitch_hz=round(mark), shift_hz=shift)
+
+
+def _find_reversals(x: np.ndarray, mark: float, shift: int) -> Detection | None:
+    """Two tones strictly taking turns: an FSK link idling, no data."""
+    d, on = _tone_balance(x, mark, shift, int(RATE / REVERSAL_BAUDS[1]))
+    # With hysteresis: noise around an edge must not count as more edges.
+    state = np.where(d > 0.3, 1, np.where(d < -0.3, -1, 0)) * on
+    at = np.flatnonzero(state)
+    edges = at[1:][np.diff(state[at]) != 0]
+    intervals = np.diff(edges) / RATE
+    if len(intervals) < REVERSAL_MIN_INTERVALS:
+        return None
+    typical = np.median(intervals)
+    regular = intervals[np.abs(intervals - typical) < 0.2 * typical]
+    if len(regular) < REVERSAL_MIN_REGULAR * len(intervals):
+        return None
+    baud = 1.0 / regular.mean()
+    if not REVERSAL_BAUDS[0] <= baud <= REVERSAL_BAUDS[1]:
+        return None
+    message = f"FSK idling (the tones only alternate, no data), {baud:.3g} baud, shift {shift} Hz"
+    return Detection(None, message, other=f"Idling FSK, {baud:.3g} Bd")
 
 
 def _average_spectrum(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
