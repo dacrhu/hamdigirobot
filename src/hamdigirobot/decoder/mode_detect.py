@@ -33,6 +33,7 @@ from hamdigirobot.decoder.other_modes import (
     find_ft,
     find_sstv,
     find_wefax,
+    is_stanag4285,
     is_voice,
     mode_for_dial,
 )
@@ -143,6 +144,10 @@ class ModeDetector:
         if reserved is not None and power[band].max() >= floor * 10 ** (MIN_PEAK_DB / 10):
             khz = self.dial_hz / 1000.0
             return Detection(None, f"the rig is on {khz:.1f} kHz, the usual {reserved} frequency", other=reserved)
+        # (Its frame period is all that is checked, hence "probably".)
+        if is_stanag4285(x):
+            message = "a serial HF modem with a 106.67 ms frame, probably STANAG 4285"
+            return Detection(None, message, other="probably STANAG 4285")
         sstv = find_sstv(x)
         if sstv is not None:
             return Detection(None, f"SSTV pictures, line timing like {sstv}", other="SSTV")

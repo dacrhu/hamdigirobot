@@ -99,7 +99,9 @@ moving the pitch, changing mode or sending cancels too.
   is trial-decoded: usually 8–13 s, up to about 30 s.
 - The result is shown in a popup: the mode it switched to, or what else it
   thinks the signal is. It names FT8, FT4, SSTV, voice (SSB) and a plain
-  carrier, which it can't decode, and changes nothing then. With Hamlib CAT,
+  carrier, which it can't decode, and changes nothing then. A wide signal
+  repeating every 106.67 ms is reported as *probably STANAG 4285* (a serial HF
+  modem): only the frame period is checked. With Hamlib CAT,
   a rig on a usual FT8 / FT4 / WSPR frequency is reported as such.
 - If it isn't sure it changes nothing and says *not recognised*.
 - RTTY is recognised by its characters too, at 45.45, 50 or 75 baud; other

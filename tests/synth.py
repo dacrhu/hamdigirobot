@@ -108,6 +108,30 @@ def synthesize_sitor_b(text, center_hz, sample_rate, reverse=False, phasing=20):
     return (0.8 * np.sin(2 * np.pi * np.cumsum(frequency) / sample_rate)).astype(np.float32)
 
 
+def synthesize_serial_modem(seconds, sample_rate, frame_symbols=256, carrier_hz=1800.0, baud=2400, seed=2):
+    """8PSK like STANAG 4285: each frame is 80 fixed sync symbols, then data
+    with three blocks of 16 fixed probe symbols. `frame_symbols` 0: all data."""
+    rng = np.random.default_rng(seed)
+    count = int(seconds * baud)
+    symbols = rng.integers(0, 8, count)
+    if frame_symbols:
+        sync = 4 * rng.integers(0, 2, 80)
+        probe = rng.integers(0, 8, 16)
+        for start in range(0, count - frame_symbols, frame_symbols):
+            symbols[start : start + 80] = sync
+            for block in range(3):
+                at = start + 112 + 48 * block
+                symbols[at : at + 16] = probe
+    n = int(seconds * sample_rate)
+    t = np.arange(n) / sample_rate
+    held = np.exp(2j * np.pi * symbols / 8)[np.minimum((t * baud).astype(int), count - 1)]
+    # Pulse shaping: keep it within the 3 kHz channel.
+    spectrum = np.fft.fft(held)
+    spectrum[np.abs(np.fft.fftfreq(n, 1.0 / sample_rate)) > 0.6 * baud] = 0.0
+    wave = np.real(np.fft.ifft(spectrum) * np.exp(2j * np.pi * carrier_hz * t))
+    return 0.8 * wave / np.abs(wave).max()
+
+
 def synthesize_wefax(levels, sample_rate, center_hz=1900.0, lpm=120):
     """WEFAX audio from brightness rows (0 black .. 1 white), one per line."""
     levels = np.atleast_2d(levels)
