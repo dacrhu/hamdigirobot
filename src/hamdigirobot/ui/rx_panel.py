@@ -71,6 +71,7 @@ SQUELCH_SLIDER_DEFAULT = 14
 # conventional mark tone (2125 Hz) sits well above that.
 CW_PITCH_RANGE = (200, 2000)
 RTTY_PITCH_RANGE = (300, 3000)
+RTTY_BAUD_PRESETS = [45.45, 50.0, 75.0, 100.0]
 
 
 class RxPanel(QGroupBox):
@@ -318,7 +319,16 @@ class RxPanel(QGroupBox):
         controls_layout.addLayout(rx_speed_block)
         # Readout row: "Detected" (live CW speed) / "RX speed" (fixed RTTY
         # or BPSK baud rate -- see set_rtty_mode / set_bpsk_mode).
-        wpm_block = inline_field("Detected:", self.wpm_label, self)
+        # RTTY's speed can't be detected: a selector takes the readout's place.
+        self.rtty_baud_combo = QComboBox(self)
+        for baud in RTTY_BAUD_PRESETS:
+            self.rtty_baud_combo.addItem(f"{baud:g} baud", userData=baud)
+        self.rtty_baud_combo.setVisible(False)
+        self.rtty_baud_combo.currentIndexChanged.connect(self._on_rtty_controls_changed)
+        wpm_row = QHBoxLayout()
+        wpm_row.addWidget(self.wpm_label)
+        wpm_row.addWidget(self.rtty_baud_combo, stretch=1)
+        wpm_block = inline_field("Detected:", wpm_row, self)
         self.wpm_caption: QLabel = wpm_block.itemAt(0).widget()
         controls_layout.addLayout(wpm_block)
         self.auto_rx_speed_checkbox.toggled.connect(self._on_auto_rx_speed_toggled)
@@ -531,11 +541,13 @@ class RxPanel(QGroupBox):
     ) -> None:
         """Switches the panel between CW and RTTY. In RTTY the pitch
         spinbox is the *mark* tone, the CW-only speed/bandwidth controls
-        disappear, and the speed readout shows the (fixed) baud rate."""
+        disappear, and a baud selector replaces the speed readout."""
         self._rtty_mode = enabled
         self.setTitle("RX — RTTY" if enabled else "RX")
         self.pitch_caption.setText("Mark tone (Hz):" if enabled else "Pitch (Hz):")
-        self.wpm_caption.setText("RX speed:" if enabled else "Detected:")
+        self.wpm_caption.setText("Baud rate:" if enabled else "Detected:")
+        self.wpm_label.setVisible(not enabled)
+        self.rtty_baud_combo.setVisible(enabled)
         low, high = RTTY_PITCH_RANGE if enabled else CW_PITCH_RANGE
         self.pitch_spinbox.setRange(low, high)
         for widget in self._cw_only_widgets:
@@ -702,7 +714,17 @@ class RxPanel(QGroupBox):
         self.mfsk_settings_changed.emit()
 
     def set_rtty_baud(self, baud: float) -> None:
-        self.wpm_label.setText(f"{baud:g} baud")
+        """Load the saved rate (no change signal)."""
+        self.rtty_baud_combo.blockSignals(True)
+        index = self.rtty_baud_combo.findData(float(baud))
+        if index < 0:
+            self.rtty_baud_combo.addItem(f"{baud:g} baud", userData=float(baud))
+            index = self.rtty_baud_combo.count() - 1
+        self.rtty_baud_combo.setCurrentIndex(index)
+        self.rtty_baud_combo.blockSignals(False)
+
+    def rtty_baud(self) -> float:
+        return float(self.rtty_baud_combo.currentData())
 
     def set_wpm(self, wpm: float | None) -> None:
         if wpm is None:

@@ -188,7 +188,6 @@ class MainWindow(QMainWindow):
         self.rx_panel.auto_rx_speed_checkbox.toggled.connect(self._on_rx_speed_mode_changed)
         self.rx_panel.rx_speed_spinbox.valueChanged.connect(self._on_rx_speed_mode_changed)
 
-        self.tx_panel.baud_combo.currentIndexChanged.connect(self._on_rtty_controls_changed)
         self.tx_panel.stop_bits_combo.currentIndexChanged.connect(self._on_rtty_controls_changed)
         self.rx_panel.rtty_settings_changed.connect(self._on_rtty_controls_changed)
         self.rx_panel.mfsk_settings_changed.connect(self._on_mfsk_controls_changed)
@@ -255,7 +254,7 @@ class MainWindow(QMainWindow):
             self.config.rtty_reverse,
             self.config.rtty_unshift_on_space,
         )
-        self.tx_panel.set_rtty_mode(rtty, self.config.rtty_baud, self.config.rtty_stop_bits)
+        self.tx_panel.set_rtty_mode(rtty, self.config.rtty_stop_bits)
         self.rx_panel.set_bpsk_mode(psk, PSK_BAUD.get(self._mode.key, 0.0), self._mode.label)
         self.tx_panel.set_bpsk_mode(psk or mfsk, self._mode.label)
         if mfsk:
@@ -488,12 +487,11 @@ class MainWindow(QMainWindow):
         (what the next send uses) and the running RX decoder."""
         if self._mode is not RTTY:
             return
-        self.config.rtty_baud = self.tx_panel.current_baud()
+        self.config.rtty_baud = self.rx_panel.rtty_baud()
         self.config.rtty_stop_bits = self.tx_panel.current_stop_bits()
         self.config.rtty_shift_hz = self.rx_panel.rtty_shift()
         self.config.rtty_reverse = self.rx_panel.rtty_reverse()
         self.config.rtty_unshift_on_space = self.rx_panel.rtty_unshift_on_space()
-        self.rx_panel.set_rtty_baud(self.config.rtty_baud)
         if self._decoder is not None:
             self._decoder.core.set_params(self.config.rtty_params())
             self._decoder.core.unshift_on_space = self.config.rtty_unshift_on_space
@@ -1080,7 +1078,7 @@ class MainWindow(QMainWindow):
 
         backend.volume = self.config.tx_output_level_percent / 100.0
         if self._mode is RTTY:
-            wpm = self.tx_panel.current_baud()
+            wpm = self.rx_panel.rtty_baud()
         elif self._mode.key in PSK_BAUD:
             wpm = PSK_BAUD[self._mode.key]
         elif self._mode in MFSK_MODES:

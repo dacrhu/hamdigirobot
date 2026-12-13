@@ -9,15 +9,15 @@ The **Mode** menu has two groups: *Transmit and receive* (CW, RTTY, PSK31,
 BPSK63, Olivia, Contestia) and *Receive only* (SITOR-B / NAVTEX, WEFAX). In a
 receive-only mode there is no TX panel, as in SWL mode. The panels keep their layout; in RTTY the
 *Pitch* box becomes the **mark tone** (the space tone is mark + shift, the
-waterfall marker sits between the two), the speed controls become a
-**baud rate** selector, and the CW-only controls (automatic speed,
+waterfall marker sits between the two), a **baud rate** selector appears on
+the RX panel (usable in SWL mode too), and the CW-only controls (automatic speed,
 bandwidth, manual-keying emulation) are hidden. *Squelch sensitivity* works
 like in CW: the signal has to stand out of the noise (measured beside the
 tone pair) by that factor; below it the squelch LED goes grey, the
 waterfall dims and nothing is decoded (0 = squelch off, which prints
 garbage on noise). Shift, reverse and
-unshift-on-space are on the RX panel, stop bits next to the baud rate on
-the TX panel.
+unshift-on-space are on the RX panel with it, the stop bits (transmit only)
+on the TX panel.
 RTTY audio goes through the sound card (Settings → Audio Devices); PTT
 follows Settings → TX: with *Hamlib CAT* the same rig is keyed over CAT
 around each transmission, with *Audio (sound card)* the rig must be keyed

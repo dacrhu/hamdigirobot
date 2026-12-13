@@ -59,7 +59,6 @@ _MANUAL_KEYING_DISABLED_REASON = (
 )
 
 
-RTTY_BAUD_PRESETS = [45.45, 50.0, 75.0, 100.0]
 RTTY_STOP_BIT_PRESETS = [1.0, 1.5, 2.0]
 
 
@@ -163,14 +162,6 @@ class TxPanel(QGroupBox):
         self.match_rx_speed_button.setProperty("role", "secondary")
         speed_row.addWidget(self.match_rx_speed_button)
 
-        # RTTY replaces the WPM spinbox (and the "match RX speed" button,
-        # which has no meaning for a fixed baud rate) with a baud selector.
-        self.baud_combo = QComboBox(self)
-        for baud in RTTY_BAUD_PRESETS:
-            self.baud_combo.addItem(f"{baud:g} baud", userData=baud)
-        self.baud_combo.setVisible(False)
-        speed_row.addWidget(self.baud_combo)
-
         speed_block = inline_field("Speed (WPM):", speed_row, self)
         self.speed_caption: QLabel = speed_block.itemAt(0).widget()
         controls_layout.addLayout(speed_block)
@@ -247,18 +238,18 @@ class TxPanel(QGroupBox):
         self.tx_progress_label = QLabel("")
         layout.addWidget(self.tx_progress_label)
 
-    def set_rtty_mode(self, enabled: bool, baud: float = 45.45, stop_bits: float = 1.5) -> None:
+    def set_rtty_mode(self, enabled: bool, stop_bits: float = 1.5) -> None:
         """Switches the panel between CW (speed in WPM, manual-keying
-        emulation) and RTTY (baud rate selector)."""
+        emulation) and RTTY (stop bits; the baud rate is on the RX panel, which
+        is there in SWL mode too)."""
+        self._rtty_mode = enabled
         self.setTitle("TX — RTTY" if enabled else "TX")
-        self.speed_caption.setText("Baud rate:" if enabled else "Speed (WPM):")
+        self.speed_caption.setVisible(not enabled)
         for widget in self._cw_only_widgets:
             widget.setVisible(not enabled)
-        self.baud_combo.setVisible(enabled)
         for widget in self._rtty_only_widgets:
             widget.setVisible(enabled)
         if enabled:
-            self.set_baud(baud)
             self.stop_bits_combo.blockSignals(True)
             index = self.stop_bits_combo.findData(float(stop_bits))
             self.stop_bits_combo.setCurrentIndex(index if index >= 0 else 1)
@@ -268,11 +259,11 @@ class TxPanel(QGroupBox):
         """Look of the panel in the PSK and Olivia/Contestia modes; call
         *after* set_rtty_mode(False). No speed or framing options here: only
         the text and macros remain."""
-        self.speed_caption.setVisible(not enabled)
+        self.speed_caption.setVisible(not enabled and not self._rtty_mode)
         if not enabled:
             return
         self.setTitle(f"TX — {label}")
-        for widget in (*self._cw_only_widgets, *self._rtty_only_widgets, self.baud_combo):
+        for widget in (*self._cw_only_widgets, *self._rtty_only_widgets):
             widget.setVisible(False)
 
     def set_uppercase(self, enabled: bool) -> None:
@@ -292,18 +283,8 @@ class TxPanel(QGroupBox):
             else "Not used: CW is keyed over CAT, no audio is sent."
         )
 
-    def set_baud(self, baud: float) -> None:
-        index = self.baud_combo.findData(float(baud))
-        if index < 0:
-            self.baud_combo.addItem(f"{baud:g} baud", userData=float(baud))
-            index = self.baud_combo.count() - 1
-        self.baud_combo.setCurrentIndex(index)
-
     def current_stop_bits(self) -> float:
         return float(self.stop_bits_combo.currentData())
-
-    def current_baud(self) -> float:
-        return float(self.baud_combo.currentData())
 
     def set_manual_keying_available(self, available: bool) -> None:
         """Called by main_window at startup and again whenever the Settings
@@ -334,7 +315,6 @@ class TxPanel(QGroupBox):
         # macro click still inserts via QTextCursor.insertText() regardless,
         # so the bar itself needs disabling too.
         self.macro_bar.setEnabled(not is_sending)
-        self.baud_combo.setEnabled(not is_sending)
         self.stop_bits_combo.setEnabled(not is_sending)
         # The jitter for the whole message is computed once, upfront, when
         # Send is clicked (see tx.backend.TxBackend.send_text) -- dragging
