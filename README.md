@@ -37,16 +37,23 @@ macros, QSO logging).
 
 ### Modes (Mode menu)
 
-| Mode | Description | RX | TX |
-|------|-------------|:--:|:--:|
-| **CW** | Morse code, by audio sidetone or Hamlib CAT keying | ✅ | ✅ |
-| **RTTY** | Baudot / ITA2 AFSK, 45.45–100 baud, adjustable shift | ✅ | ✅ |
-| **PSK31** | Narrow-band PSK with Varicode, 31.25 baud | ✅ | ✅ |
-| **BPSK63** | The same at twice the speed, 62.5 baud | ✅ | ✅ |
-| **Olivia** | MFSK with strong error correction, for very weak signals | ✅ | ✅ |
-| **Contestia** | Like Olivia, twice as fast, upper case only | ✅ | ✅ |
-| **SITOR-B / NAVTEX** | Maritime safety messages and other SITOR FEC traffic | ✅ | ❌ |
-| **WEFAX** | HF radiofax: weather charts and satellite pictures | ✅ | ❌ |
+| Mode | Description | Detect | RX | TX |
+|------|-------------|:------:|:--:|:--:|
+| **CW** | Morse code, by audio sidetone or Hamlib CAT keying | ✅ | ✅ | ✅ |
+| **RTTY** | Baudot / ITA2 AFSK, 45.45–100 baud, adjustable shift | ✅ | ✅ | ✅ |
+| **PSK31** | Narrow-band PSK with Varicode, 31.25 baud | ✅ | ✅ | ✅ |
+| **BPSK63** | The same at twice the speed, 62.5 baud | ✅ | ✅ | ✅ |
+| **Olivia** | MFSK with strong error correction, for very weak signals | ✅ | ✅ | ✅ |
+| **Contestia** | Like Olivia, twice as fast, upper case only | ✅ | ✅ | ✅ |
+| **SITOR-B / NAVTEX** | Maritime safety messages and other SITOR FEC traffic | ✅ | ✅ | ❌ |
+| **WEFAX** | HF radiofax: weather charts and satellite pictures | ✅ | ✅ | ❌ |
+| FT8 / FT4 | Weak-signal QSO modes | ✅ | ❌ | ❌ |
+| WSPR | Propagation beacons; named only from the rig’s frequency (CAT) | ✅ | ❌ | ❌ |
+| SSTV | Slow-scan television pictures | ✅ | ❌ | ❌ |
+| STANAG 4285 | Serial HF modem; reported as *probably*, by its frame period | ✅ | ❌ | ❌ |
+| Synchronous FSK | Two-tone data without start / stop bits, 50–200 baud; speed and shift shown | ✅ | ❌ | ❌ |
+| Voice (SSB) | Speech | ✅ | ❌ | ❌ |
+| Unmodulated carrier | A steady tone | ✅ | ❌ | ❌ |
 
 All modes but CW go through the sound card, with optional Hamlib CAT PTT.
 Switching mode (and starting the app) also puts the rig into the matching
@@ -56,10 +63,10 @@ mode over CAT, when a Hamlib connection is configured. See
 ### Common to all modes
 
 - **SWL mode** — one button removes the TX panel; nothing can be sent.
-- **Auto detect** — one button recognises which of the modes above the signal
-  at the waterfall marker is (including RTTY shift and Olivia/Contestia
-  variant) and switches to it. It also names some signals it can't decode:
-  FT8, FT4, SSTV, voice, and (probably) STANAG 4285.
+- **Auto detect** — one button recognises what the signal at the waterfall
+  marker is (the *Detect* column above). A mode the program can receive is
+  switched to, including RTTY shift and Olivia/Contestia variant; anything
+  else is only named.
 - **Macros** — eight customizable quick-text buttons (CQ, reply, report,
   sign-off × 2, renamable, on F1–F8; F12 sends, Esc stops, F9 logs).
 - **QSO logging** — one click logs the current contact (ADIF `MODE` follows the active mode) to an ADIF file
