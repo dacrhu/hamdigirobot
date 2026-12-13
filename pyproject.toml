@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "hamdigirobot"
 dynamic = ["version"]
-description = "HAM Digi Robot -- multi-mode (CW, RTTY) amateur radio digital transceiver desktop application"
+description = "HAM Digi Robot -- multi-mode amateur radio digital transceiver desktop application"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

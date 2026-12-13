@@ -5,4 +5,4 @@
 # (ui.main_window._show_about), and the macOS bundle metadata
 # (packaging/hamdigirobot.spec's CFBundleShortVersionString). Bump only this line
 # on a release; everything else derives from it.
-__version__ = "0.3.2"
+__version__ = "0.4.0"
