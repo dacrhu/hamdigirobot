@@ -243,6 +243,24 @@ def test_synchronous_fsk_is_named(baud, shift):
     assert (result.mode, result.other) == (None, f"Synchronous FSK, {baud:g} Bd")
 
 
+def test_50_baud_200_hz_synchronous_fsk_is_probably_cis_50_50():
+    bits = np.random.default_rng(5).integers(0, 2, 2000)
+    result = _detect(_binary_fsk(bits, 50.0, 200), 1340, snr_db=10.0)
+    assert (result.mode, result.other) == (None, "Synchronous FSK, 50 Bd, probably CIS-50-50")
+
+
+def test_synchronous_fsk_mixed_with_idle_reversals_is_named():
+    # Like a real CIS-50-50 link: stretches of data between idling reversals,
+    # which fit any framing and must not make it look like start / stop data.
+    rng = np.random.default_rng(7)
+    parts = []
+    for _ in range(40):
+        parts.append(rng.integers(0, 2, 100))
+        parts.append(np.tile([0, 1], 35))
+    result = _detect(_binary_fsk(np.concatenate(parts), 50.0, 200, mark=920.0), 1010, snr_db=10.0, seconds=60)
+    assert (result.mode, result.other) == (None, "Synchronous FSK, 50 Bd, probably CIS-50-50")
+
+
 def test_start_stop_fsk_is_not_called_synchronous():
     # 8-bit characters: not Baudot, but framed by a start and a stop bit.
     rng = np.random.default_rng(6)
