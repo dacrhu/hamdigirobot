@@ -31,10 +31,12 @@ OLIVIA = ModeSpec("olivia", "Olivia", "OLIVIA")
 CONTESTIA = ModeSpec("contestia", "Contestia", "CONTESTI")  # ADIF's spelling
 # Maritime safety broadcasts (NAVTEX) and other SITOR FEC traffic.
 SITORB = ModeSpec("sitorb", "SITOR-B / NAVTEX", "TOR", "SITORB", can_transmit=False)
+# HF weather charts and other radiofax pictures.
+WEFAX = ModeSpec("wefax", "WEFAX", "FAX", can_transmit=False)
 
 PSK_BAUD = {PSK31.key: 31.25, BPSK63.key: 62.5}
 
-ALL_MODES: list[ModeSpec] = [CW, RTTY, PSK31, BPSK63, OLIVIA, CONTESTIA, SITORB]
+ALL_MODES: list[ModeSpec] = [CW, RTTY, PSK31, BPSK63, OLIVIA, CONTESTIA, SITORB, WEFAX]
 _BY_KEY = {m.key: m for m in ALL_MODES}
 
 

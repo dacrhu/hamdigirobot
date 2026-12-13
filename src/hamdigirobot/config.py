@@ -17,7 +17,7 @@ from typing import Literal
 
 from hamdigirobot.hamlib.ctypes_bindings import RIG_MODEL_NETRIGCTL
 
-CONFIG_VERSION = 17
+CONFIG_VERSION = 18
 
 TxBackendName = Literal["audio", "hamlib"]
 SidebandChoice = Literal["lsb", "usb"]
@@ -98,6 +98,12 @@ class AppConfig:
 
     # SITOR-B / NAVTEX (receive only): the middle of the two tones.
     sitor_center_hz: int = 1700
+
+    # WEFAX (receive only): midway between black and white, drum speed and
+    # the correction of the sound card's clock error.
+    wefax_center_hz: int = 1900
+    wefax_lpm: int = 120
+    wefax_slant_ppm: int = 0
 
     # SWL mode: the transmitter is off, whatever the mode.
     swl_mode: bool = False
@@ -306,6 +312,10 @@ def _migrate(data: dict) -> dict:
     if version < 17:
         data.setdefault("sitor_center_hz", 1700)
         data.setdefault("swl_mode", False)
+    if version < 18:
+        data.setdefault("wefax_center_hz", 1900)
+        data.setdefault("wefax_lpm", 120)
+        data.setdefault("wefax_slant_ppm", 0)
     if data.get("cw_sideband") not in ("lsb", "usb"):
         data["cw_sideband"] = "usb"  # e.g. an "auto" from a development build
     if version < CONFIG_VERSION:

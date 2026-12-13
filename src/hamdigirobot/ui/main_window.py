@@ -22,11 +22,12 @@ from hamdigirobot.decoder.mode_detect import Detection
 from hamdigirobot.decoder.mode_detect_worker import ModeDetectWorker
 from hamdigirobot.decoder.rtty_decoder import RttyDecoderCore
 from hamdigirobot.decoder.sitor_decoder import SitorDecoderCore
+from hamdigirobot.decoder.wefax_decoder import WefaxDecoderCore
 from hamdigirobot.hamlib.ctypes_bindings import HamlibUnavailableError
 from hamdigirobot.hamlib.frequency_monitor import FrequencyMonitor
 from hamdigirobot.hamlib.rig_client import HamlibError, HamlibRig
 from hamdigirobot.hamlib.sideband import rig_modes_for
-from hamdigirobot.modes import ALL_MODES, CONTESTIA, CW, OLIVIA, PSK_BAUD, RTTY, SITORB, mode_by_key
+from hamdigirobot.modes import ALL_MODES, CONTESTIA, CW, OLIVIA, PSK_BAUD, RTTY, SITORB, WEFAX, mode_by_key
 from hamdigirobot.models.qso import QsoLoggingError, QsoRecord, build_qso_logger
 from hamdigirobot.tx.audio_backend import AudioTxBackend
 from hamdigirobot.tx.bpsk_backend import BpskAudioTxBackend
@@ -192,6 +193,8 @@ class MainWindow(QMainWindow):
         self.rx_panel.rtty_settings_changed.connect(self._on_rtty_controls_changed)
         self.rx_panel.mfsk_settings_changed.connect(self._on_mfsk_controls_changed)
         self.rx_panel.sideband_chosen.connect(self._on_sideband_chosen)
+        self.rx_panel.fax_settings_changed.connect(self._on_fax_settings_changed)
+        self.rx_panel.fax_phase_shifted.connect(self._on_fax_phase_shifted)
         self.rx_panel.detect_button.clicked.connect(self._toggle_mode_detection)
         self.tx_panel.send_button.clicked.connect(self._on_tx_send_clicked)
         self.tx_panel.stop_button.clicked.connect(self._on_tx_stop_clicked)
@@ -261,6 +264,7 @@ class MainWindow(QMainWindow):
         else:
             self.rx_panel.set_mfsk_mode(False)
         self.rx_panel.set_sitor_mode(self._mode is SITORB, self._mode.label)
+        self.rx_panel.set_fax_mode(self._mode is WEFAX, self.config.wefax_lpm, self.config.wefax_slant_ppm)
         self.rx_panel.pitch_spinbox.setValue(pitch)
         self._apply_cw_sideband()
         # PSK and Olivia have lower case (and in PSK it is faster to send).
@@ -311,6 +315,8 @@ class MainWindow(QMainWindow):
             return self.config.rtty_mark_hz
         if self._mode is SITORB:
             return self.config.sitor_center_hz
+        if self._mode is WEFAX:
+            return self.config.wefax_center_hz
         if self._mode.key in PSK_BAUD:
             return self.config.bpsk_carrier_hz
         if self._mode in MFSK_MODES:
@@ -322,6 +328,8 @@ class MainWindow(QMainWindow):
             self.config.rtty_mark_hz = hz
         elif self._mode is SITORB:
             self.config.sitor_center_hz = hz
+        elif self._mode is WEFAX:
+            self.config.wefax_center_hz = hz
         elif self._mode.key in PSK_BAUD:
             self.config.bpsk_carrier_hz = hz
         elif self._mode in MFSK_MODES:
@@ -658,6 +666,17 @@ class MainWindow(QMainWindow):
             self._apply_mode_to_panels()
             self._start_audio_pipeline(config.rx_input_device)
 
+    def _on_fax_settings_changed(self) -> None:
+        self.config.wefax_lpm = self.rx_panel.fax_lpm()
+        self.config.wefax_slant_ppm = self.rx_panel.fax_slant()
+        if self._mode is WEFAX and self._decoder is not None:
+            self._decoder.core.lpm = self.config.wefax_lpm
+            self._decoder.core.slant_ppm = self.config.wefax_slant_ppm
+
+    def _on_fax_phase_shifted(self, fraction: float) -> None:
+        if self._mode is WEFAX and self._decoder is not None:
+            self._decoder.core.shift_phase(fraction)
+
     def _on_target_pitch_changed(self, hz: int) -> None:
         self._cancel_mode_detection()  # the operator retuned
         self._store_pitch(hz)
@@ -766,6 +785,18 @@ class MainWindow(QMainWindow):
                     waterfall_half_span_hz=self.config.waterfall_half_span_hz,
                 ),
             )
+        elif self._mode is WEFAX:
+            decoder = CwDecoder(
+                ring_buffer=capture.ring_buffer,
+                sample_rate=capture.samplerate,
+                core=WefaxDecoderCore(
+                    sample_rate=capture.samplerate,
+                    center_hz=self.config.wefax_center_hz,
+                    lpm=self.config.wefax_lpm,
+                    slant_ppm=self.config.wefax_slant_ppm,
+                    waterfall_half_span_hz=self.config.waterfall_half_span_hz,
+                ),
+            )
         elif self._mode is RTTY:
             decoder = CwDecoder(
                 ring_buffer=capture.ring_buffer,
@@ -794,6 +825,7 @@ class MainWindow(QMainWindow):
         thread.started.connect(decoder.run)
         decoder.spectrum_column.connect(self.rx_panel.waterfall.push_spectrum_slice)
         decoder.character_decoded.connect(self.rx_panel.append_decoded_text)
+        decoder.image_received.connect(self.rx_panel.add_fax_data)
         decoder.wpm_changed.connect(self._on_rx_wpm_changed)
         decoder.squelch_state_changed.connect(self.rx_panel.set_squelch_open)
         decoder.squelch_state_changed.connect(self.rx_panel.waterfall.set_squelch_open)

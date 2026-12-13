@@ -6,7 +6,7 @@ instructions, see [README.md](README.md).
 ## Modes
 
 The **Mode** menu has two groups: *Transmit and receive* (CW, RTTY, PSK31,
-BPSK63, Olivia, Contestia) and *Receive only* (SITOR-B / NAVTEX). In a
+BPSK63, Olivia, Contestia) and *Receive only* (SITOR-B / NAVTEX, WEFAX). In a
 receive-only mode there is no TX panel, as in SWL mode. The panels keep their layout; in RTTY the
 *Pitch* box becomes the **mark tone** (the space tone is mark + shift, the
 waterfall marker sits between the two), the speed controls become a
@@ -57,6 +57,22 @@ transmission (green dot). Every character is sent twice; `*` marks one which
 neither copy could give. NAVTEX stations send in scheduled slots, so the
 frequency is often quiet.
 
+**WEFAX** (receive only) shows HF weather charts as a picture, in place of the
+text. Use USB and tune **1.9 kHz below** the published frequency (e.g. DWD on
+7880 kHz: dial 7878.1 kHz), so that black falls on 1500 Hz and white on
+2300 Hz — the two waterfall marks. A chart is mostly white, so usually only
+the white one shows on the waterfall. Drawing goes on all the time: you can
+join halfway through a chart. A grey band marks a start or stop tone.
+
+- **Left edge** — set from the phasing signal before a chart; if you missed
+  it, click in the picture where the lines should begin.
+- **Slant** — a sound card clock error tilts the picture. Going down, do
+  vertical lines move left? Lower the value; right? Raise it. It is remembered,
+  as it depends on your sound card.
+- **Drum speed** — 120 lines per minute for nearly all weather charts.
+- **Save picture…** writes everything received since **Clear picture** as a
+  PNG. The picture stays when you change mode, but not across a restart.
+
 ## SWL mode
 
 The **SWL Mode** button (right end of the menu bar, also in the Mode menu)
@@ -74,6 +90,11 @@ sets the shift or the tones / bandwidth. Press the button again to cancel;
 moving the pitch, changing mode or sending cancels too.
 
 - CW, PSK31, BPSK63, RTTY and SITOR-B / NAVTEX take about 6 s.
+- WEFAX takes about 6 s while a chart is being drawn (not during its blank
+  parts or the start and phasing signals). The marker may be on either tone or
+  between them. If the rig is so far off that black or white falls outside the
+  passband, it says how far to tune instead of switching. Only 120 lines per
+  minute is recognised.
 - Olivia and Contestia look alike on the waterfall, so every plausible variant
   is trial-decoded: usually 8–13 s, up to about 30 s.
 - The result is shown in a popup: the mode it switched to, or what else it

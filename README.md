@@ -10,7 +10,7 @@ settings (speed, tones, …) change with the **Mode** menu.
 Modes so far: **CW** (Morse; audio sidetone or Hamlib CAT keying), **RTTY**
 (Baudot/ITA2 AFSK), **PSK31** / **BPSK63** (PSK Varicode), **Olivia** and
 **Contestia** (MFSK with error correction) — all but CW through the sound
-card, with optional Hamlib CAT PTT. Receive only: **SITOR-B / NAVTEX**. An
+card, with optional Hamlib CAT PTT. Receive only: **SITOR-B / NAVTEX** and **WEFAX** weather charts. An
 **SWL mode** switch turns the transmitter off altogether.
 
 ![HAM Digi Robot main window](assets/main_window.png)
@@ -77,13 +77,18 @@ into the matching mode over CAT, when a Hamlib connection is configured.
   Automatic synchronisation and sideband, both copies of each character
   combined. Logged as `MODE=TOR`, `SUBMODE=SITORB`.
 
+**WEFAX** (receive only; HF radiofax, IOC 576, 60–240 lines per minute)
+- Weather charts and satellite pictures, drawn line by line. The left edge
+  follows the phasing signal (or click the picture), a slant correction makes
+  up for the sound card's clock, and the picture can be saved as PNG.
+
 ### Common to all modes
 
 - **SWL mode** — one button removes the TX panel; nothing can be sent.
 
 - **Auto detect** — one button recognises the mode of the signal at the
-  waterfall marker (CW, RTTY, PSK31, BPSK63, Olivia, Contestia or SITOR-B /
-  NAVTEX, including
+  waterfall marker (CW, RTTY, PSK31, BPSK63, Olivia, Contestia, SITOR-B /
+  NAVTEX or WEFAX, including
   RTTY shift and Olivia/Contestia variant) and switches to it
 
 - **Macros** — eight customizable quick-text buttons (CQ, reply, report,

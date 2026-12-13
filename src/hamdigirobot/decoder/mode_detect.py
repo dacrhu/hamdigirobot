@@ -8,6 +8,7 @@ returns a `Detection` once it has decided (or given up).
    - RTTY: two tones which are on alternately, framed as Baudot characters,
    - PSK31 / BPSK63: a narrow carrier whose power pulses at the symbol rate,
    - CW: a narrow carrier that is keyed on and off,
+   - WEFAX: a frequency which repeats from line to line (other_modes),
    - SITOR-B / NAVTEX: two tones 170 Hz apart on which the decoder
      synchronises (tried before RTTY, which looks the same in the spectrum).
 2. While trial decoding, RTTY and SITOR-B are looked for again in the longer
@@ -27,9 +28,17 @@ from dataclasses import dataclass
 import numpy as np
 
 from hamdigirobot.decoder.mfsk_decoder import MfskDecoderCore
-from hamdigirobot.decoder.other_modes import analytic_band, find_ft, find_sstv, is_voice, mode_for_dial
+from hamdigirobot.decoder.other_modes import (
+    analytic_band,
+    find_ft,
+    find_sstv,
+    find_wefax,
+    is_voice,
+    mode_for_dial,
+)
 from hamdigirobot.decoder.sitor_decoder import SHIFT_HZ as SITOR_SHIFT_HZ
 from hamdigirobot.decoder.sitor_decoder import SitorDecoderCore
+from hamdigirobot.decoder.wefax_decoder import DEVIATION_HZ as FAX_DEVIATION_HZ
 from hamdigirobot.dsp.tone_detector import PROCESSING_SAMPLE_RATE as RATE
 from hamdigirobot.dsp.tone_detector import StreamingDecimator
 from hamdigirobot.modes.mfsk_code import BANDWIDTH_CHOICES, TONE_CHOICES
@@ -40,6 +49,12 @@ TRIAL_STAGES_SECONDS = (8.0, 13.0, 20.0, 32.0)  # total audio at each verdict
 SEARCH_HZ = 250.0  # how far from the marker the signal may be
 # A wide-shift RTTY tone is further from the marker: searched if nothing closer.
 WIDE_SEARCH_HZ = 450.0
+# WEFAX: the marker may be on the centre, on black or on white, and a chart
+# shows one of the tones only.
+FAX_SEARCH_HZ = 900.0
+# Centres at which both black and white get through an SSB receiver.
+FAX_CENTER_HZ = (700.0, 2500.0)
+FAX_USUAL_CENTER_HZ = 1900.0
 WEAK_DB = 3.0  # a weak wide signal, above the floor after smoothing
 MIN_PEAK_DB = 12.0  # above the noise floor, else "no signal"
 FFT_SIZE = 4096  # ~2 Hz bins
@@ -134,6 +149,9 @@ class ModeDetector:
         # Before the narrow modes: one harmonic in syllables looks like keying.
         if is_voice(x):
             return Detection(None, "it sounds like speech", other="Voice (SSB)")
+        fax = self._find_wefax(x, freqs, power, band, floor)
+        if fax is not None:
+            return fax
         peak = self._peak(freqs, power, band)
         if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
             return self._try_weak(freqs, power, floor, "no signal near the marker")
@@ -185,6 +203,25 @@ class ModeDetector:
             return near
         return peak
 
+    def _find_wefax(
+        self, x: np.ndarray, freqs: np.ndarray, power: np.ndarray, band: np.ndarray, floor: float
+    ) -> Detection | None:
+        peak = self._strongest(freqs, power, band, FAX_SEARCH_HZ)
+        if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
+            return None
+        found = find_wefax(x, float(freqs[peak]))
+        if found is None:
+            return None
+        tone, white = found
+        center = tone - FAX_DEVIATION_HZ if white else tone + FAX_DEVIATION_HZ
+        if FAX_CENTER_HZ[0] <= center <= FAX_CENTER_HZ[1]:
+            return Detection("wefax", f"WEFAX chart around {center:.0f} Hz", pitch_hz=round(center))
+        # On USB a lower dial frequency raises the audio.
+        way = "lower" if center < FAX_USUAL_CENTER_HZ else "higher"
+        khz = abs(FAX_USUAL_CENTER_HZ - center) / 1000.0
+        message = f"a weather chart, but part of it is outside the passband: tune {khz:.1f} kHz {way} (on USB)"
+        return Detection(None, message, other="WEFAX, mistuned")
+
     def _find_sitor(self, audio: np.ndarray, mark: float, shift: int) -> Detection | None:
         if shift not in SITOR_FOUND_SHIFTS:
             return None
@@ -204,6 +241,9 @@ class ModeDetector:
             freqs, power = _average_spectrum(x)
             band = (freqs >= 200) & (freqs <= 3500)
             floor = max(float(np.percentile(power[band], 25)), 1e-20)
+            fax = self._find_wefax(x, freqs, power, band, floor)
+            if fax is not None:
+                return fax
             peak = self._peak(freqs, power, band)
             if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
                 continue

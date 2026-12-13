@@ -48,6 +48,50 @@ def mode_for_dial(dial_hz: float | None) -> str | None:
     return None
 
 
+# WEFAX at 120 lines per minute: the frequency repeats every half second (the
+# lines of a chart change little from one to the next) and at no other lag
+# nearby; most of a chart is one shade, with excursions to one side of it only.
+FAX_LINE = RATE // 2  # samples
+FAX_OTHER_LAGS = (0.61, 0.77, 0.89, 0.95, 1.05, 1.11, 1.23, 1.39)  # of a line
+FAX_MIN_REPEAT = 0.4  # correlation from line to line
+FAX_MIN_CONTRAST = 0.35  # ... minus the best at the other lags
+FAX_MIN_MAIN_SHADE = 0.65  # share of the time within FAX_SHADE_HZ of one tone
+FAX_SHADE_HZ = 100.0
+FAX_EXCURSION_HZ = 300.0
+FAX_MIN_EXCURSIONS = 0.02  # share of the time, to the other shade
+FAX_ONE_SIDED = 0.25  # at most this much of them to the other side
+
+
+def find_wefax(x: np.ndarray, peak_hz: float) -> tuple[float, bool] | None:
+    """A weather chart whose strongest tone is at `peak_hz`: that tone's exact
+    frequency and whether it is white (else black). None: no chart."""
+    if len(x) < 4 * FAX_LINE:
+        return None
+    hz = _frequency(analytic_band(x, peak_hz, 900.0))
+    # Median of 5: noise spikes.
+    hz = np.median(np.lib.stride_tricks.sliding_window_view(np.clip(hz, -900.0, 900.0), 5), axis=1)
+    counts, edges = np.histogram(hz, bins=90, range=(-900.0, 900.0))
+    shade = float(edges[counts.argmax()] + 10.0)
+    if np.mean(np.abs(hz - shade) < FAX_SHADE_HZ) < FAX_MIN_MAIN_SHADE:
+        return None
+    below, above = np.mean(hz < shade - FAX_EXCURSION_HZ), np.mean(hz > shade + FAX_EXCURSION_HZ)
+    if max(below, above) < FAX_MIN_EXCURSIONS or min(below, above) > FAX_ONE_SIDED * max(below, above):
+        return None
+    v = hz - hz.mean()
+
+    def repeat(lag: int) -> float:
+        a, b = v[:-lag], v[lag:]
+        return float(a @ b / (np.sqrt((a @ a) * (b @ b)) + 1e-12))
+
+    # A few samples either way: the sound card's clock.
+    on = max(repeat(FAX_LINE + d) for d in range(-4, 5))
+    off = max(repeat(int(FAX_LINE * k)) for k in FAX_OTHER_LAGS)
+    if on < FAX_MIN_REPEAT or on - off < FAX_MIN_CONTRAST:
+        return None
+    main = hz[np.abs(hz - shade) < FAX_SHADE_HZ]
+    return peak_hz + float(np.median(main)), bool(below > above)
+
+
 def analytic_band(x: np.ndarray, center_hz: float, half_width_hz: float) -> np.ndarray:
     """Complex signal of the band center +- half_width, shifted to 0 Hz."""
     mixed = x * np.exp(-2j * np.pi * center_hz * np.arange(len(x)) / RATE)

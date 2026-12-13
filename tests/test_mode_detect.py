@@ -8,7 +8,7 @@ from hamdigirobot.modes.baudot import encode_text
 from hamdigirobot.tx.bpsk_modulator import BpskParams, synthesize as synthesize_psk
 from hamdigirobot.tx.mfsk_modulator import MfskParams, synthesize as synthesize_mfsk
 from hamdigirobot.tx.rtty_modulator import RttyParams, synthesize as synthesize_rtty
-from tests.synth import generate_morse_audio, synthesize_sitor_b
+from tests.synth import generate_morse_audio, synthesize_sitor_b, synthesize_wefax
 
 SAMPLE_RATE = 48_000
 TEXT = "CQ CQ CQ DE HG7WHD HG7WHD PSE K. THE QUICK BROWN FOX 599 73 "
@@ -175,3 +175,28 @@ def test_rig_frequency_decides_on_the_ft8_frequency():
     wave = synthesize_psk(TEXT, BpskParams(1100, 31.25)).samples
     assert _detect(wave, 1100, dial_hz=14_074_000).other == "FT8"
     assert _detect(wave, 1100, dial_hz=14_070_000).mode == "psk31"
+
+
+def _chart(lines=80):
+    """A weather chart: white, with a few thin black lines drifting across."""
+    picture = np.ones((lines, 600))
+    for start, slope in ((40, 1.3), (150, -0.4), (310, 0.7), (480, -1.1)):
+        for n, line in enumerate(picture):
+            column = int(start + slope * n) % 590
+            line[column : column + 8] = 0.0
+    return picture
+
+
+@pytest.mark.parametrize("marker", [1500.0, 1900.0, 2300.0])
+def test_wefax(marker):
+    result = _detect(synthesize_wefax(_chart(), SAMPLE_RATE), marker, snr_db=10.0)
+    assert result.mode == "wefax"
+    assert abs(result.pitch_hz - 1900) <= 30
+
+
+def test_mistuned_wefax_is_not_switched_to():
+    """Black is below the passband: say so, and how far to tune."""
+    wave = synthesize_wefax(_chart(), SAMPLE_RATE, center_hz=600.0)
+    result = _detect(wave, 1000.0, snr_db=10.0)
+    assert result.mode is None and result.other == "WEFAX, mistuned"
+    assert "1.3 kHz lower" in result.message

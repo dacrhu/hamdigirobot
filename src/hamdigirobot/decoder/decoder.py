@@ -205,6 +205,7 @@ class CwDecoder(QObject):
     wpm_changed = Signal(float)
     squelch_state_changed = Signal(bool)
     audio_tap = Signal(object)  # raw sample blocks, while tap_enabled
+    image_received = Signal(object)  # wefax_decoder.FaxBlock.image
 
     def __init__(
         self,
@@ -309,6 +310,9 @@ class CwDecoder(QObject):
                 continue
             if result.decoded_text:
                 self.character_decoded.emit(result.decoded_text)
+            image = getattr(result, "image", None)  # picture modes only
+            if image:
+                self.image_received.emit(image)
             if result.spectrum_slice is not None:
                 self.spectrum_column.emit(result.spectrum_slice)
             if result.wpm is not None:

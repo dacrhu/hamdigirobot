@@ -106,3 +106,14 @@ def synthesize_sitor_b(text, center_hz, sample_rate, reverse=False, phasing=20):
     keyed = np.repeat(bits != reverse, sample_rate // 100)
     frequency = center_hz + np.where(keyed, 85.0, -85.0)
     return (0.8 * np.sin(2 * np.pi * np.cumsum(frequency) / sample_rate)).astype(np.float32)
+
+
+def synthesize_wefax(levels, sample_rate, center_hz=1900.0, lpm=120):
+    """WEFAX audio from brightness rows (0 black .. 1 white), one per line."""
+    levels = np.atleast_2d(levels)
+    line_seconds = 60.0 / lpm
+    t = np.arange(int(round(len(levels) * line_seconds * sample_rate))) / sample_rate
+    pixel = (t / line_seconds * levels.shape[1]).astype(int)
+    brightness = levels.ravel()[np.minimum(pixel, levels.size - 1)]
+    frequency = center_hz + (brightness - 0.5) * 800.0
+    return (0.8 * np.sin(2 * np.pi * np.cumsum(frequency) / sample_rate)).astype(np.float32)

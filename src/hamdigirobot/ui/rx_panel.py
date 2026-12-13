@@ -7,14 +7,18 @@ own. Audio capture / decoder wiring lives in main_window.py.
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
@@ -26,8 +30,11 @@ from PySide6.QtWidgets import (
 
 from hamdigirobot.decoder.sitor_decoder import BAUD as SITOR_BAUD
 from hamdigirobot.decoder.sitor_decoder import SHIFT_HZ as SITOR_SHIFT_HZ
+from hamdigirobot.decoder.wefax_decoder import DEVIATION_HZ as FAX_DEVIATION_HZ
+from hamdigirobot.decoder.wefax_decoder import LPM_CHOICES
 from hamdigirobot.modes.mfsk_code import BANDWIDTH_CHOICES, TONE_CHOICES
 from hamdigirobot.tx.mfsk_modulator import center_range
+from hamdigirobot.ui.fax_view import FaxView
 from hamdigirobot.ui.form_helpers import FIELD_BLOCK_SPACING, SETTINGS_COLUMN_WIDTH, inline_field, layout_widgets
 from hamdigirobot.ui.qso_fields import QSO_FIELDS
 from hamdigirobot.ui.selection_popup import SelectionMacroPopup
@@ -82,6 +89,10 @@ class RxPanel(QGroupBox):
     mfsk_settings_changed = Signal()
     # The operator picked LSB/USB for the CW waterfall marker: "lsb"/"usb".
     sideband_chosen = Signal(str)
+    # WEFAX: LPM or slant changed (read fax_lpm() / fax_slant()), and the left
+    # edge was moved by clicking the picture (fraction of a line).
+    fax_settings_changed = Signal()
+    fax_phase_shifted = Signal(float)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("RX", parent)
@@ -110,8 +121,8 @@ class RxPanel(QGroupBox):
         self.detect_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.detect_button.setToolTip(
             "Listens to the signal at the waterfall marker and switches to its "
-            "mode: CW, RTTY, PSK31, BPSK63, Olivia, Contestia or SITOR-B / "
-            "NAVTEX. Takes 6-30 s. "
+            "mode: CW, RTTY, PSK31, BPSK63, Olivia, Contestia, SITOR-B / "
+            "NAVTEX or WEFAX. Takes 6-30 s. "
             "Press it while the station is transmitting."
         )
         corner = QHBoxLayout(self.waterfall)
@@ -141,6 +152,12 @@ class RxPanel(QGroupBox):
         self.decoded_text.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.decoded_text.customContextMenuRequested.connect(self._show_decoded_text_context_menu)
         content_row.addWidget(self.decoded_text, stretch=1)
+
+        # Takes the text's place in WEFAX mode.
+        self.fax_view = FaxView(self)
+        self.fax_view.setVisible(False)
+        self.fax_view.picture.clicked.connect(self._on_fax_clicked)
+        content_row.addWidget(self.fax_view, stretch=1)
 
         # A fixed-width, top-aligned QVBoxLayout of "caption label above its
         # control" blocks (see ui.form_helpers) -- not a QFormLayout: that
@@ -247,6 +264,40 @@ class RxPanel(QGroupBox):
             widget.setVisible(False)
         self.mfsk_tones_combo.currentIndexChanged.connect(self._on_mfsk_controls_changed)
         self.mfsk_bandwidth_combo.currentIndexChanged.connect(self._on_mfsk_controls_changed)
+
+        # WEFAX-only controls.
+        self.fax_lpm_combo = QComboBox(self)
+        for lpm in LPM_CHOICES:
+            self.fax_lpm_combo.addItem(f"{lpm} lpm", userData=lpm)
+        lpm_block = inline_field("Drum speed:", self.fax_lpm_combo, self)
+        controls_layout.addLayout(lpm_block)
+        self.fax_slant_spinbox = QSpinBox(self)
+        self.fax_slant_spinbox.setRange(-2000, 2000)
+        self.fax_slant_spinbox.setSingleStep(10)
+        self.fax_slant_spinbox.setSuffix(" ppm")
+        self.fax_slant_spinbox.setToolTip(
+            "Straightens a slanted picture (sound card clock error). Going down "
+            "the picture, do vertical lines move left? Lower it. Right? Raise it."
+        )
+        slant_block = inline_field("Slant:", self.fax_slant_spinbox, self)
+        controls_layout.addLayout(slant_block)
+        self.fax_save_button = QPushButton("Save picture…", self)
+        self.fax_clear_button = QPushButton("Clear picture", self)
+        controls_layout.addWidget(self.fax_save_button)
+        controls_layout.addWidget(self.fax_clear_button)
+        self._fax_only_widgets: list[QWidget] = [
+            *layout_widgets(lpm_block),
+            *layout_widgets(slant_block),
+            self.fax_save_button,
+            self.fax_clear_button,
+        ]
+        for widget in self._fax_only_widgets:
+            widget.setVisible(False)
+        self._fax_mode = False
+        self.fax_lpm_combo.currentIndexChanged.connect(lambda _i: self.fax_settings_changed.emit())
+        self.fax_slant_spinbox.valueChanged.connect(self._on_fax_slant_changed)
+        self.fax_save_button.clicked.connect(self._save_fax)
+        self.fax_clear_button.clicked.connect(self.fax_view.picture.clear)
 
         self.rx_speed_spinbox = QSpinBox(self)
         self.rx_speed_spinbox.setRange(RX_SPEED_MIN_WPM, RX_SPEED_MAX_WPM)
@@ -391,6 +442,12 @@ class RxPanel(QGroupBox):
 
     def _update_waterfall_marker(self, *_args: object) -> None:
         self.waterfall.set_target_pitch(self.pitch_spinbox.value() + self._marker_offset_hz)
+        if self._fax_mode:
+            center = float(self.pitch_spinbox.value())
+            self.waterfall.set_rtty_tones(
+                [("BLACK", center - FAX_DEVIATION_HZ), ("WHITE", center + FAX_DEVIATION_HZ)]
+            )
+            return
         if self._sitor_mode:
             center = float(self.pitch_spinbox.value())
             half = SITOR_SHIFT_HZ / 2.0
@@ -563,6 +620,68 @@ class RxPanel(QGroupBox):
             self._marker_offset_hz = 0.0
             self.wpm_label.setText(f"{SITOR_BAUD:g} baud")
         self._update_waterfall_marker()
+
+    def set_fax_mode(self, enabled: bool, lpm: int = 120, slant_ppm: int = 0) -> None:
+        """WEFAX look of the panel; call *after* the other set_*_mode. A
+        picture instead of text; the pitch spinbox is the centre, midway
+        between black and white."""
+        self._fax_mode = enabled
+        self.decoded_text.setVisible(not enabled)
+        self.fax_view.setVisible(enabled)
+        for widget in self._fax_only_widgets:
+            widget.setVisible(enabled)
+        if enabled:
+            self._rtty_mode = False
+            self.setTitle("RX — WEFAX")
+            self.pitch_caption.setText("Centre (Hz):")
+            self.wpm_caption.setText("Left edge:")
+            self.wpm_label.setText("click the picture")
+            self.pitch_spinbox.setRange(*RTTY_PITCH_RANGE)
+            self.squelch_slider.setEnabled(False)
+            self.squelch_slider.setToolTip("Not used: the picture is drawn all the time.")
+            for widget in (*self._cw_only_widgets, *self._rtty_only_widgets):
+                widget.setVisible(False)
+            self._marker_offset_hz = 0.0
+            for control, apply, value in (
+                (self.fax_lpm_combo, self.fax_lpm_combo.setCurrentIndex, self.fax_lpm_combo.findData(lpm)),
+                (self.fax_slant_spinbox, self.fax_slant_spinbox.setValue, slant_ppm),
+            ):
+                control.blockSignals(True)
+                apply(value)
+                control.blockSignals(False)
+            self.fax_view.picture.set_slant(slant_ppm)
+        self._update_waterfall_marker()
+
+    def fax_lpm(self) -> int:
+        return int(self.fax_lpm_combo.currentData())
+
+    def fax_slant(self) -> int:
+        return self.fax_slant_spinbox.value()
+
+    def add_fax_data(self, events: list) -> None:
+        """wefax_decoder.FaxBlock.image"""
+        for event in events:
+            if event[0] == "line":
+                self.fax_view.picture.add_line(event[1])
+            elif self.fax_view.picture.line_count:
+                self.fax_view.picture.add_separator()
+
+    def _on_fax_slant_changed(self, ppm: int) -> None:
+        self.fax_view.picture.set_slant(ppm)
+        self.fax_settings_changed.emit()
+
+    def _on_fax_clicked(self, fraction: float) -> None:
+        self.fax_view.picture.shift_left(fraction)
+        self.fax_phase_shifted.emit(fraction)
+
+    def _save_fax(self) -> None:
+        if not self.fax_view.picture.line_count:
+            return
+        image = self.fax_view.picture.image()  # as it is now, not after the dialog
+        name = time.strftime("wefax_%Y%m%d_%H%M%SZ.png", time.gmtime())
+        path, _filter = QFileDialog.getSaveFileName(self, "Save picture", name, "PNG images (*.png)")
+        if path and not image.save(path, "PNG"):
+            QMessageBox.warning(self, "Save picture", f"Could not write {path}.")
 
     def mfsk_tones(self) -> int:
         return int(self.mfsk_tones_combo.currentData())

@@ -45,8 +45,9 @@ EXPECTED = {
     "Olivia": "olivia",
     "Contestia": "contestia",
     "Coherent CW": "cw",
+    "WEFAX": "wefax",
 }
-SWITCHES = {"cw", "rtty", "psk31", "bpsk63", "olivia", "contestia"}
+SWITCHES = {"cw", "rtty", "psk31", "bpsk63", "olivia", "contestia", "wefax"}
 
 
 def find_db(given: str | None) -> Path:

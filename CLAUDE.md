@@ -72,5 +72,9 @@ A dekódolható módokat váltható módként vesszük fel; ami csak vehető, az
 `ModeSpec.can_transmit=False`. Kész: SITOR-B/NAVTEX (élő NAVTEX jelen még
 nincs kipróbálva).
 
+WEFAX vétel: dekóder és felismerés kész (`feature/wefax`, a `feature/sitor-b`-re
+épül). A felismerés csak 120 sor/perces térképtartalomra vált; a fázisjelet és a
+kezdőjelet nem használja.
+
 Következő lépés: új detektorok / módok (ALE, MFSK, DominoEX/THOR, VARA,
 PACTOR), mind külön branchben.
