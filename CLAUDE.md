@@ -69,12 +69,11 @@ több állomás egyszerre. Detektor módosítása után élő jelen is ellenőri
 - A CW-ellenőrzés élő CW jelen még nincs kipróbálva.
 
 A dekódolható módokat váltható módként vesszük fel; ami csak vehető, az
-`ModeSpec.can_transmit=False`. Kész: SITOR-B/NAVTEX (élő NAVTEX jelen még
-nincs kipróbálva).
+`ModeSpec.can_transmit=False`. Kész, a `main`-ben, élőben kipróbálva:
+SITOR-B/NAVTEX és WEFAX.
 
-WEFAX vétel: dekóder és felismerés kész (`feature/wefax`, a `feature/sitor-b`-re
-épül). A felismerés csak 120 sor/perces térképtartalomra vált; a fázisjelet és a
-kezdőjelet nem használja.
+A WEFAX felismerése csak 120 sor/perces térképtartalomra vált; a fázisjelet és
+a kezdőjelet nem használja.
 
 Következő lépés: új detektorok / módok (ALE, MFSK, DominoEX/THOR, VARA,
 PACTOR), mind külön branchben.
