@@ -39,7 +39,23 @@ concurrency:
   cancel-in-progress: false # never cancel a release mid-upload
 
 jobs:
+  # Tag pushes can't be filtered by branch in "on:", so it's checked here:
+  # nothing is built (or released) from a commit which isn't on main.
+  check-branch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # origin/main and its history
+      - name: Check that this commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::$GITHUB_REF_NAME is not on main, not building it."
+            exit 1
+          }
+
   build-windows:
+    needs: check-branch
     name: Windows x86_64
     runs-on: windows-latest
     steps:
@@ -151,6 +167,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   build-macos:
+    needs: check-branch
     name: macOS Apple Silicon
     # Apple Silicon only, same rationale as similar projects: the Intel
     # (macos-13) runner pool has long CI queue times and Apple Silicon is

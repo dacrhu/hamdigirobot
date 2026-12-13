@@ -14,7 +14,23 @@ permissions:
   contents: write # needed to upload the built AppImage as a release asset
 
 jobs:
+  # Tag pushes can't be filtered by branch in "on:", so it's checked here:
+  # nothing is built (or released) from a commit which isn't on main.
+  check-branch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # origin/main and its history
+      - name: Check that this commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::$GITHUB_REF_NAME is not on main, not building it."
+            exit 1
+          }
+
   build-appimage:
+    needs: check-branch
     # Pinned (not ubuntu-latest) on purpose: the AppImage bundles libhamlib and
     # libportaudio built/copied on this runner, so the runner's glibc is the
     # minimum glibc of every system the AppImage runs on. ubuntu-latest moved
