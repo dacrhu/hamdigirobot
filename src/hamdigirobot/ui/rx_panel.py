@@ -28,11 +28,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hamdigirobot.decoder.efr_decoder import BAUD as EFR_BAUD
+from hamdigirobot.decoder.efr_decoder import SHIFT_HZ as EFR_SHIFT_HZ
 from hamdigirobot.decoder.sitor_decoder import BAUD as SITOR_BAUD
 from hamdigirobot.decoder.sitor_decoder import SHIFT_HZ as SITOR_SHIFT_HZ
 from hamdigirobot.decoder.wefax_decoder import DEVIATION_HZ as FAX_DEVIATION_HZ
 from hamdigirobot.decoder.wefax_decoder import LPM_CHOICES
 from hamdigirobot.modes.mfsk_code import BANDWIDTH_CHOICES, TONE_CHOICES
+from hamdigirobot.modes.time_signals import STATIONS, station_by_key
 from hamdigirobot.tx.mfsk_modulator import center_range
 from hamdigirobot.ui.fax_view import FaxView
 from hamdigirobot.ui.form_helpers import FIELD_BLOCK_SPACING, SETTINGS_COLUMN_WIDTH, inline_field, layout_widgets
@@ -94,6 +97,9 @@ class RxPanel(QGroupBox):
     # edge was moved by clicking the picture (fraction of a line).
     fax_settings_changed = Signal()
     fax_phase_shifted = Signal(float)
+    # Time signal mode: another station was picked (its key).
+    station_chosen = Signal(str)
+    show_other_telegrams_toggled = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("RX", parent)
@@ -123,7 +129,7 @@ class RxPanel(QGroupBox):
         self.detect_button.setToolTip(
             "Listens to the signal at the waterfall marker and switches to its "
             "mode: CW, RTTY, PSK31, BPSK63, Olivia, Contestia, SITOR-B / "
-            "NAVTEX or WEFAX. Takes 6-30 s. "
+            "NAVTEX, WEFAX or time signal. Takes 6-30 s. "
             "Press it while the station is transmitting."
         )
         corner = QHBoxLayout(self.waterfall)
@@ -300,6 +306,33 @@ class RxPanel(QGroupBox):
         self.fax_save_button.clicked.connect(self._save_fax)
         self.fax_clear_button.clicked.connect(self.fax_view.picture.clear)
 
+        # Time-signal-only controls.
+        self.station_combo = QComboBox(self)
+        for station in STATIONS:
+            self.station_combo.addItem(f"{station.name} — {station.khz:g} kHz", userData=station.key)
+            self.station_combo.setItemData(self.station_combo.count() - 1, station.place, Qt.ItemDataRole.ToolTipRole)
+        station_block = inline_field("Station:", self.station_combo, self)
+        controls_layout.addLayout(station_block)
+        self.station_hint = QLabel(self)
+        self.station_hint.setWordWrap(True)
+        controls_layout.addWidget(self.station_hint)
+        self.other_telegrams_checkbox = QCheckBox("Show other telegrams", self)
+        self.other_telegrams_checkbox.setToolTip(
+            "Also print the telegrams which don't carry the time, as bytes. Their content is not interpreted."
+        )
+        self.other_telegrams_checkbox.toggled.connect(self.show_other_telegrams_toggled)
+        controls_layout.addWidget(self.other_telegrams_checkbox)
+        self._timesig_only_widgets: list[QWidget] = [
+            *layout_widgets(station_block),
+            self.station_hint,
+            self.other_telegrams_checkbox,
+        ]
+        for widget in self._timesig_only_widgets:
+            widget.setVisible(False)
+        self._timesig_mode = False
+        self.station_combo.currentIndexChanged.connect(self._on_station_changed)
+        self.pitch_spinbox.valueChanged.connect(self._update_station_hint)
+
         self.rx_speed_spinbox = QSpinBox(self)
         self.rx_speed_spinbox.setRange(RX_SPEED_MIN_WPM, RX_SPEED_MAX_WPM)
         self.rx_speed_spinbox.setValue(RX_SPEED_DEFAULT_WPM)
@@ -458,9 +491,9 @@ class RxPanel(QGroupBox):
                 [("BLACK", center - FAX_DEVIATION_HZ), ("WHITE", center + FAX_DEVIATION_HZ)]
             )
             return
-        if self._sitor_mode:
+        if self._sitor_mode or (self._timesig_mode and self._station().code == "efr"):
             center = float(self.pitch_spinbox.value())
-            half = SITOR_SHIFT_HZ / 2.0
+            half = (SITOR_SHIFT_HZ if self._sitor_mode else EFR_SHIFT_HZ) / 2.0
             self.waterfall.set_rtty_tones([("LOW", center - half), ("HIGH", center + half)])
             return
         if not self._rtty_mode:
@@ -632,6 +665,48 @@ class RxPanel(QGroupBox):
             self._marker_offset_hz = 0.0
             self.wpm_label.setText(f"{SITOR_BAUD:g} baud")
         self._update_waterfall_marker()
+
+    def set_timesig_mode(self, enabled: bool, station_key: str = "hga22") -> None:
+        """Time signal look of the panel; call *after* the other set_*_mode.
+        The pitch spinbox is the middle of the two tones."""
+        self._timesig_mode = enabled
+        for widget in self._timesig_only_widgets:
+            widget.setVisible(enabled)
+        if enabled:
+            self._rtty_mode = False
+            self.setTitle("RX — Time signal")
+            self.pitch_caption.setText("Centre (Hz):")
+            self.wpm_caption.setText("RX speed:")
+            self.pitch_spinbox.setRange(*RTTY_PITCH_RANGE)
+            self.squelch_slider.setEnabled(False)
+            self.squelch_slider.setToolTip("Not used: only checked telegrams and time frames are printed.")
+            for widget in (*self._cw_only_widgets, *self._rtty_only_widgets):
+                widget.setVisible(False)
+            self._marker_offset_hz = 0.0
+            self.station_combo.blockSignals(True)
+            self.station_combo.setCurrentIndex(max(0, self.station_combo.findData(station_key)))
+            self.station_combo.blockSignals(False)
+            self._apply_station()
+        self._update_waterfall_marker()
+
+    def _station(self):
+        return station_by_key(str(self.station_combo.currentData()))
+
+    def _apply_station(self) -> None:
+        efr = self._station().code == "efr"
+        self.wpm_label.setText(f"{EFR_BAUD:g} baud" if efr else "1 symbol/s")
+        self.other_telegrams_checkbox.setVisible(efr)
+        self._update_station_hint()
+        self._update_waterfall_marker()
+
+    def _on_station_changed(self, _index: int) -> None:
+        self._apply_station()
+        self.station_chosen.emit(str(self.station_combo.currentData()))
+
+    def _update_station_hint(self, *_args: object) -> None:
+        station = self._station()
+        dial = station.dial_khz(self.pitch_spinbox.value())
+        self.station_hint.setText(f"Tune the rig to {dial:.2f} kHz USB.")
 
     def set_fax_mode(self, enabled: bool, lpm: int = 120, slant_ppm: int = 0) -> None:
         """WEFAX look of the panel; call *after* the other set_*_mode. A

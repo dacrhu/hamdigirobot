@@ -17,7 +17,7 @@ from typing import Literal
 
 from hamdigirobot.hamlib.ctypes_bindings import RIG_MODEL_NETRIGCTL
 
-CONFIG_VERSION = 18
+CONFIG_VERSION = 19
 
 TxBackendName = Literal["audio", "hamlib"]
 SidebandChoice = Literal["lsb", "usb"]
@@ -104,6 +104,12 @@ class AppConfig:
     wefax_center_hz: int = 1900
     wefax_lpm: int = 120
     wefax_slant_ppm: int = 0
+
+    # Time signal (receive only): the station (modes.time_signals) and the
+    # middle of its two tones in the audio.
+    timesig_station: str = "hga22"
+    timesig_center_hz: int = 1500
+    timesig_show_other: bool = False  # print the other telegrams as bytes too
 
     # SWL mode: the transmitter is off, whatever the mode.
     swl_mode: bool = False
@@ -316,6 +322,10 @@ def _migrate(data: dict) -> dict:
         data.setdefault("wefax_center_hz", 1900)
         data.setdefault("wefax_lpm", 120)
         data.setdefault("wefax_slant_ppm", 0)
+    if version < 19:
+        data.setdefault("timesig_station", "hga22")
+        data.setdefault("timesig_center_hz", 1500)
+        data.setdefault("timesig_show_other", False)
     if data.get("cw_sideband") not in ("lsb", "usb"):
         data["cw_sideband"] = "usb"  # e.g. an "auto" from a development build
     if version < CONFIG_VERSION:

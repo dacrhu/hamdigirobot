@@ -33,10 +33,12 @@ CONTESTIA = ModeSpec("contestia", "Contestia", "CONTESTI")  # ADIF's spelling
 SITORB = ModeSpec("sitorb", "SITOR-B / NAVTEX", "TOR", "SITORB", can_transmit=False)
 # HF weather charts and other radiofax pictures.
 WEFAX = ModeSpec("wefax", "WEFAX", "FAX", can_transmit=False)
+# Long wave data transmitters which send the time (see modes.time_signals).
+TIMESIG = ModeSpec("timesig", "Time signal", "RTTY", can_transmit=False)
 
 PSK_BAUD = {PSK31.key: 31.25, BPSK63.key: 62.5}
 
-ALL_MODES: list[ModeSpec] = [CW, RTTY, PSK31, BPSK63, OLIVIA, CONTESTIA, SITORB, WEFAX]
+ALL_MODES: list[ModeSpec] = [CW, RTTY, PSK31, BPSK63, OLIVIA, CONTESTIA, SITORB, WEFAX, TIMESIG]
 _BY_KEY = {m.key: m for m in ALL_MODES}
 
 

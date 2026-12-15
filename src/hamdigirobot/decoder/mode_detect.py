@@ -28,6 +28,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from hamdigirobot.decoder.efr_decoder import SHIFT_HZ as EFR_SHIFT_HZ
+from hamdigirobot.decoder.efr_decoder import EfrDecoderCore
+from hamdigirobot.decoder.time_decoder import find_time_code
 from hamdigirobot.decoder.mfsk_decoder import MfskDecoderCore
 from hamdigirobot.decoder.other_modes import (
     analytic_band,
@@ -44,6 +47,7 @@ from hamdigirobot.decoder.wefax_decoder import DEVIATION_HZ as FAX_DEVIATION_HZ
 from hamdigirobot.dsp.tone_detector import PROCESSING_SAMPLE_RATE as RATE
 from hamdigirobot.dsp.tone_detector import StreamingDecimator
 from hamdigirobot.modes.mfsk_code import BANDWIDTH_CHOICES, TONE_CHOICES
+from hamdigirobot.modes.time_signals import STATIONS, station_at
 from hamdigirobot.tx.mfsk_modulator import MfskParams, center_range
 
 SPECTRUM_SECONDS = 6.0
@@ -123,6 +127,7 @@ class Detection:
     tones: int = 0  # Olivia / Contestia
     bandwidth_hz: int = 0
     other: str = ""  # a recognised mode which isn't supported (mode is None)
+    station: str = ""  # time signal: modes.time_signals key, "" = can't tell
 
 
 class ModeDetector:
@@ -165,6 +170,10 @@ class ModeDetector:
         freqs, power = _average_spectrum(x)
         band = (freqs >= 200) & (freqs <= 3500)
         floor = max(float(np.percentile(power[band], 25)), 1e-20)
+        # First: a telegram with a right checksum leaves no doubt.
+        timesig = self._find_timesig(x, freqs, power, band, floor) or self._find_time_code(x, freqs, power, band, floor)
+        if timesig is not None:
+            return timesig
         # On these frequencies several stations overlap, and the rig's
         # frequency says more than any one of them.
         reserved = mode_for_dial(self.dial_hz)
@@ -240,6 +249,53 @@ class ModeDetector:
             return near
         return peak
 
+    def _find_timesig(
+        self, x: np.ndarray, freqs: np.ndarray, power: np.ndarray, band: np.ndarray, floor: float
+    ) -> Detection | None:
+        """An EFR time signal: the strongest tone near the marker is one of its
+        two, and a telegram with a right checksum comes through."""
+        peak = self._strongest(freqs, power, band, WIDE_SEARCH_HZ)
+        if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
+            return None
+        tone = _refine(freqs, power, peak)
+        for center in (tone + EFR_SHIFT_HZ / 2.0, tone - EFR_SHIFT_HZ / 2.0):
+            if center < EFR_SHIFT_HZ:
+                continue
+            core = EfrDecoderCore(RATE, center)
+            core.process_block(x)
+            if not core.telegrams:
+                continue
+            station = None if self.dial_hz is None else station_at(self.dial_hz, center)
+            name = f", {station.name}" if station else ""
+            return Detection(
+                "timesig",
+                f"time signal (long wave ripple control{name}) at {center:.0f} Hz",
+                pitch_hz=round(center),
+                station=station.key if station else "",
+            )
+        return None
+
+    def _find_time_code(
+        self, x: np.ndarray, freqs: np.ndarray, power: np.ndarray, band: np.ndarray, floor: float
+    ) -> Detection | None:
+        """A time station which keys its carrier once a second."""
+        peak = self._peak(freqs, power, band)
+        if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
+            return None
+        tone = _refine(freqs, power, peak)
+        code = find_time_code(x, tone)
+        if code is None:
+            return None
+        station = None
+        if self.dial_hz is not None:
+            station = station_at(self.dial_hz, tone, code) or station_at(self.dial_hz, tone)
+        if station is None:
+            station = next(s for s in STATIONS if s.code == code)
+            name = f"keyed like {station.name}; check the Station"
+        else:
+            name = station.name
+        return Detection("timesig", f"time signal ({name}) at {tone:.0f} Hz", pitch_hz=round(tone), station=station.key)
+
     def _find_wefax(
         self, x: np.ndarray, freqs: np.ndarray, power: np.ndarray, band: np.ndarray, floor: float
     ) -> Detection | None:
@@ -278,6 +334,9 @@ class ModeDetector:
             freqs, power = _average_spectrum(x)
             band = (freqs >= 200) & (freqs <= 3500)
             floor = max(float(np.percentile(power[band], 25)), 1e-20)
+            timesig = self._find_timesig(x, freqs, power, band, floor)
+            if timesig is not None:
+                return timesig
             fax = self._find_wefax(x, freqs, power, band, floor)
             if fax is not None:
                 return fax
