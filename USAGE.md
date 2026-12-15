@@ -6,7 +6,7 @@ instructions, see [README.md](README.md).
 ## Modes
 
 The **Mode** menu has two groups: *Transmit and receive* (CW, RTTY, PSK31,
-BPSK63, Olivia, Contestia) and *Receive only* (SITOR-B / NAVTEX, WEFAX, Time signal). In a
+BPSK63, Olivia, Contestia) and *Receive only* (SITOR-B / NAVTEX, WEFAX, Time signal, UVB-76 buzzer). In a
 receive-only mode there is no TX panel, as in SWL mode. The panels keep their layout; in RTTY the
 *Pitch* box becomes the **mark tone** (the space tone is mark + shift, the
 waterfall marker sits between the two), a **baud rate** selector appears on
@@ -92,6 +92,14 @@ Tuned to the station's own frequency nothing is decoded.
 
 A time which differs from the computer's clock by more than 3 s is noted. It is
 meant for reading, not for setting a clock precisely.
+
+**UVB-76 buzzer** (receive only) is a joke: tune the rig to 4625 kHz USB and
+every buzz of the Russian "Buzzer" station gets a line with the time and a
+joke; the jokes come in a random order and none repeats before all were used.
+The waterfall shows the buzz as a comb of lines about 109 Hz apart. The
+**Centre** box only moves the waterfall's marker. The buzzer is often weak or
+away; a buzz which fades is still counted once. Auto detect does not
+recognise it.
 
 ## SWL mode
 

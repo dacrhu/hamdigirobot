@@ -76,6 +76,8 @@ CW_PITCH_RANGE = (200, 2000)
 RTTY_PITCH_RANGE = (300, 3000)
 RTTY_BAUD_PRESETS = [45.45, 50.0, 75.0, 100.0]
 
+BUZZER_HINT = "Tune the rig to 4625 kHz USB. Every buzz of UVB-76 gets a line with the time and a joke."
+
 
 class RxPanel(QGroupBox):
     """The 'RX' (reception) group box."""
@@ -330,6 +332,7 @@ class RxPanel(QGroupBox):
         for widget in self._timesig_only_widgets:
             widget.setVisible(False)
         self._timesig_mode = False
+        self._buzzer_mode = False
         self.station_combo.currentIndexChanged.connect(self._on_station_changed)
         self.pitch_spinbox.valueChanged.connect(self._update_station_hint)
 
@@ -703,7 +706,29 @@ class RxPanel(QGroupBox):
         self._apply_station()
         self.station_chosen.emit(str(self.station_combo.currentData()))
 
+    def set_buzzer_mode(self, enabled: bool) -> None:
+        """UVB-76 buzzer look of the panel; call *after* the other set_*_mode.
+        The pitch spinbox only places the waterfall's marker."""
+        self._buzzer_mode = enabled
+        if enabled:
+            self._rtty_mode = False
+            self.setTitle("RX — UVB-76 buzzer")
+            self.pitch_caption.setText("Centre (Hz):")
+            self.wpm_caption.setText("RX speed:")
+            self.wpm_label.setText("one joke a buzz")
+            self.pitch_spinbox.setRange(*RTTY_PITCH_RANGE)
+            self.squelch_slider.setEnabled(False)
+            self.squelch_slider.setToolTip("Not used: every buzz gets its line.")
+            for widget in (*self._cw_only_widgets, *self._rtty_only_widgets):
+                widget.setVisible(False)
+            self._marker_offset_hz = 0.0
+            self.station_hint.setText(BUZZER_HINT)
+        self.station_hint.setVisible(enabled or self._timesig_mode)
+        self._update_waterfall_marker()
+
     def _update_station_hint(self, *_args: object) -> None:
+        if self._buzzer_mode:
+            return
         station = self._station()
         dial = station.dial_khz(self.pitch_spinbox.value())
         self.station_hint.setText(f"Tune the rig to {dial:.2f} kHz USB.")
