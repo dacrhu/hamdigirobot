@@ -101,3 +101,17 @@ Receive only; long wave stations which send the date and time.
   two frames agree. A recording shorter than a whole frame shows that the
   seconds are read, not that the date comes out right.
 
+## UVB-76 buzzer
+
+Receive only, and a joke. The Russian station UVB-76 ("The Buzzer", 4625 kHz
+USB) sends a buzz of about a second, with no content.
+
+- A buzz is a pulse train repeated about 109 times a second (measured on the
+  air: 9.17 ms), so it sounds like a comb of lines 109 Hz apart. The detector
+  asks for that period (7–12 ms) at one and at two periods' distance, a
+  steady period over half a second, and not at half the period: noise,
+  speech and a plain tone don't pass.
+- Each buzz prints one line: time, number, joke. A buzz which fades and comes
+  back within 0.3 s is one buzz.
+- Tried on the air: all four buzzes of a 43 s recording were found, and
+  synthetic noise, speech-like and tone signals give none.

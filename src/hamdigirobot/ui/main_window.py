@@ -16,6 +16,7 @@ from hamdigirobot.audio import devices as audio_devices
 from hamdigirobot.audio.capture import AudioCapture
 from hamdigirobot.config import AppConfig
 from hamdigirobot.decoder.bpsk_decoder import BpskDecoderCore
+from hamdigirobot.decoder.buzzer_decoder import BuzzerDecoderCore
 from hamdigirobot.decoder.decoder import CwDecoder
 from hamdigirobot.decoder.efr_decoder import EfrDecoderCore
 from hamdigirobot.decoder.time_decoder import TimeDecoderCore
@@ -29,7 +30,7 @@ from hamdigirobot.hamlib.ctypes_bindings import HamlibUnavailableError
 from hamdigirobot.hamlib.frequency_monitor import FrequencyMonitor
 from hamdigirobot.hamlib.rig_client import HamlibError, HamlibRig
 from hamdigirobot.hamlib.sideband import rig_modes_for
-from hamdigirobot.modes import ALL_MODES, CONTESTIA, CW, OLIVIA, PSK_BAUD, RTTY, SITORB, TIMESIG, WEFAX, mode_by_key
+from hamdigirobot.modes import ALL_MODES, BUZZER, CONTESTIA, CW, OLIVIA, PSK_BAUD, RTTY, SITORB, TIMESIG, WEFAX, mode_by_key
 from hamdigirobot.modes.time_signals import station_by_key
 from hamdigirobot.models.qso import QsoLoggingError, QsoRecord, build_qso_logger
 from hamdigirobot.tx.audio_backend import AudioTxBackend
@@ -271,6 +272,7 @@ class MainWindow(QMainWindow):
         self.rx_panel.set_sitor_mode(self._mode is SITORB, self._mode.label)
         self.rx_panel.set_fax_mode(self._mode is WEFAX, self.config.wefax_lpm, self.config.wefax_slant_ppm)
         self.rx_panel.set_timesig_mode(self._mode is TIMESIG, self.config.timesig_station)
+        self.rx_panel.set_buzzer_mode(self._mode is BUZZER)
         self.rx_panel.pitch_spinbox.setValue(pitch)
         self._apply_cw_sideband()
         # PSK and Olivia have lower case (and in PSK it is faster to send).
@@ -325,6 +327,8 @@ class MainWindow(QMainWindow):
             return self.config.wefax_center_hz
         if self._mode is TIMESIG:
             return self.config.timesig_center_hz
+        if self._mode is BUZZER:
+            return self.config.buzzer_center_hz
         if self._mode.key in PSK_BAUD:
             return self.config.bpsk_carrier_hz
         if self._mode in MFSK_MODES:
@@ -340,6 +344,8 @@ class MainWindow(QMainWindow):
             self.config.wefax_center_hz = hz
         elif self._mode is TIMESIG:
             self.config.timesig_center_hz = hz
+        elif self._mode is BUZZER:
+            self.config.buzzer_center_hz = hz
         elif self._mode.key in PSK_BAUD:
             self.config.bpsk_carrier_hz = hz
         elif self._mode in MFSK_MODES:
@@ -815,6 +821,16 @@ class MainWindow(QMainWindow):
                     center_hz=self.config.wefax_center_hz,
                     lpm=self.config.wefax_lpm,
                     slant_ppm=self.config.wefax_slant_ppm,
+                    waterfall_half_span_hz=self.config.waterfall_half_span_hz,
+                ),
+            )
+        elif self._mode is BUZZER:
+            decoder = CwDecoder(
+                ring_buffer=capture.ring_buffer,
+                sample_rate=capture.samplerate,
+                core=BuzzerDecoderCore(
+                    capture.samplerate,
+                    center_hz=self.config.buzzer_center_hz,
                     waterfall_half_span_hz=self.config.waterfall_half_span_hz,
                 ),
             )

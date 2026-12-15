@@ -17,7 +17,7 @@ from typing import Literal
 
 from hamdigirobot.hamlib.ctypes_bindings import RIG_MODEL_NETRIGCTL
 
-CONFIG_VERSION = 19
+CONFIG_VERSION = 20
 
 TxBackendName = Literal["audio", "hamlib"]
 SidebandChoice = Literal["lsb", "usb"]
@@ -110,6 +110,9 @@ class AppConfig:
     timesig_station: str = "hga22"
     timesig_center_hz: int = 1500
     timesig_show_other: bool = False  # print the other telegrams as bytes too
+
+    # UVB-76 buzzer (receive only): the waterfall's centre.
+    buzzer_center_hz: int = 1300
 
     # SWL mode: the transmitter is off, whatever the mode.
     swl_mode: bool = False
@@ -326,6 +329,8 @@ def _migrate(data: dict) -> dict:
         data.setdefault("timesig_station", "hga22")
         data.setdefault("timesig_center_hz", 1500)
         data.setdefault("timesig_show_other", False)
+    if version < 20:
+        data.setdefault("buzzer_center_hz", 1300)
     if data.get("cw_sideband") not in ("lsb", "usb"):
         data["cw_sideband"] = "usb"  # e.g. an "auto" from a development build
     if version < CONFIG_VERSION:

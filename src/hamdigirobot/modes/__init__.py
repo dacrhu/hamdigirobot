@@ -36,9 +36,12 @@ WEFAX = ModeSpec("wefax", "WEFAX", "FAX", can_transmit=False)
 # Long wave data transmitters which send the time (see modes.time_signals).
 TIMESIG = ModeSpec("timesig", "Time signal", "RTTY", can_transmit=False)
 
+# A joke: the buzz of UVB-76 (4625 kHz USB), each one answered with a line.
+BUZZER = ModeSpec("buzzer", "UVB-76 buzzer", "FAX", can_transmit=False)
+
 PSK_BAUD = {PSK31.key: 31.25, BPSK63.key: 62.5}
 
-ALL_MODES: list[ModeSpec] = [CW, RTTY, PSK31, BPSK63, OLIVIA, CONTESTIA, SITORB, WEFAX, TIMESIG]
+ALL_MODES: list[ModeSpec] = [CW, RTTY, PSK31, BPSK63, OLIVIA, CONTESTIA, SITORB, WEFAX, TIMESIG, BUZZER]
 _BY_KEY = {m.key: m for m in ALL_MODES}
 
 
