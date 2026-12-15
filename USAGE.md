@@ -6,7 +6,7 @@ instructions, see [README.md](README.md).
 ## Modes
 
 The **Mode** menu has two groups: *Transmit and receive* (CW, RTTY, PSK31,
-BPSK63, Olivia, Contestia) and *Receive only* (SITOR-B / NAVTEX, WEFAX). In a
+BPSK63, Olivia, Contestia) and *Receive only* (SITOR-B / NAVTEX, WEFAX, Time signal). In a
 receive-only mode there is no TX panel, as in SWL mode. The panels keep their layout; in RTTY the
 *Pitch* box becomes the **mark tone** (the space tone is mark + shift, the
 waterfall marker sits between the two), a **baud rate** selector appears on
@@ -73,6 +73,26 @@ join halfway through a chart. A grey band marks a start or stop tone.
 - **Save picture…** writes everything received since **Clear picture** as a
   PNG. The picture stays when you change mode, but not across a restart.
 
+**Time signal** (receive only) reads the date and time which long wave
+stations send. Pick the **Station** on the RX panel and tune the rig as the
+text below it says: USB, 1.5 kHz below the station for the default centre
+(e.g. DCF77 77.5 kHz: dial 76.0 kHz), so that its carrier is heard at 1500 Hz.
+Tuned to the station's own frequency nothing is decoded.
+
+- **HGA22, DCF49, DCF39**: the two tones fall on the waterfall marks (1330 and
+  1670 Hz), a time line appears every 10 s. The sideband is automatic. Their
+  other telegrams (switching commands to the utilities' equipment) are not
+  interpreted; tick **Show other telegrams** to see their bytes.
+- **DCF77, ALS162, MSF, WWVB, JJY, BPC**: first *Second marks found* appears,
+  then the time, once a minute (BPC every 20 s). The first one takes one to two
+  minutes, as a whole frame has to be received; with a weak signal or
+  interference it takes longer. The green dot shows that the seconds are being
+  followed. JJY's frames at minutes 15 and 45 carry its call sign and are
+  skipped.
+
+A time which differs from the computer's clock by more than 3 s is noted. It is
+meant for reading, not for setting a clock precisely.
+
 ## SWL mode
 
 The **SWL Mode** button (right end of the menu bar, also in the Mode menu)
@@ -90,6 +110,10 @@ sets the shift or the tones / bandwidth. Press the button again to cancel;
 moving the pitch, changing mode or sending cancels too.
 
 - CW, PSK31, BPSK63, RTTY and SITOR-B / NAVTEX take about 6 s.
+- Time signal takes about 6 s. For HGA22 / DCF49 / DCF39 the marker may be on
+  either tone or between them. With CAT the station is picked from the rig's
+  frequency; without it, check the **Station**, as DCF77, MSF and others sound
+  alike.
 - WEFAX takes about 6 s while a chart is being drawn (not during its blank
   parts or the start and phasing signals). The marker may be on either tone or
   between them. If the rig is so far off that black or white falls outside the

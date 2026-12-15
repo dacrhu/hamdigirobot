@@ -73,3 +73,31 @@ Receive only; HF radiofax, IOC 576, 60–240 lines per minute.
 - Weather charts and satellite pictures, drawn line by line. The left edge
   follows the phasing signal (or click the picture), a slant correction makes
   up for the sound card's clock, and the picture can be saved as PNG.
+
+## Time signal
+
+Receive only; long wave stations which send the date and time.
+
+| Station | kHz | Time shown | Tried with |
+|---------|-----|------------|------------|
+| **HGA22** (Hungary) | 135.6 | Central European | on the air |
+| **DCF49**, **DCF39** (Germany) | 129.1, 139 | Central European | not yet |
+| **ALS162** (France) | 162 | French | on the air |
+| **DCF77** (Germany) | 77.5 | Central European | a recording |
+| **MSF** (United Kingdom) | 60 | UK | a recording |
+| **WWVB** (USA) | 60 | UTC | a short recording |
+| **JJY** (Japan) | 40, 60 | Japan | a recording |
+| **BPC** (China) | 68.5 | China | a recording |
+
+- **HGA22, DCF49, DCF39** are the transmitters of EFR (European radio ripple
+  control): FSK with 340 Hz shift, 200 baud, 8 data bits, even parity, IEC
+  60870-5 FT 1.2 telegrams; the time every 10 s. The other telegrams switch
+  equipment such as street lights and tariffs; they are not interpreted, and
+  shown as bytes only on request. Only telegrams with a right checksum are
+  printed.
+- **The others** key their carrier once a second (ALS162: its phase) and send
+  one time frame a minute (BPC: every 20 s). A frame is printed only when its
+  markers and parity bits are right; BPC, which has few of those, only when
+  two frames agree. A recording shorter than a whole frame shows that the
+  seconds are read, not that the date comes out right.
+

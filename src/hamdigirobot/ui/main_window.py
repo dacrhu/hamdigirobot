@@ -17,6 +17,8 @@ from hamdigirobot.audio.capture import AudioCapture
 from hamdigirobot.config import AppConfig
 from hamdigirobot.decoder.bpsk_decoder import BpskDecoderCore
 from hamdigirobot.decoder.decoder import CwDecoder
+from hamdigirobot.decoder.efr_decoder import EfrDecoderCore
+from hamdigirobot.decoder.time_decoder import TimeDecoderCore
 from hamdigirobot.decoder.mfsk_decoder import MfskDecoderCore
 from hamdigirobot.decoder.mode_detect import Detection
 from hamdigirobot.decoder.mode_detect_worker import ModeDetectWorker
@@ -27,7 +29,8 @@ from hamdigirobot.hamlib.ctypes_bindings import HamlibUnavailableError
 from hamdigirobot.hamlib.frequency_monitor import FrequencyMonitor
 from hamdigirobot.hamlib.rig_client import HamlibError, HamlibRig
 from hamdigirobot.hamlib.sideband import rig_modes_for
-from hamdigirobot.modes import ALL_MODES, CONTESTIA, CW, OLIVIA, PSK_BAUD, RTTY, SITORB, WEFAX, mode_by_key
+from hamdigirobot.modes import ALL_MODES, CONTESTIA, CW, OLIVIA, PSK_BAUD, RTTY, SITORB, TIMESIG, WEFAX, mode_by_key
+from hamdigirobot.modes.time_signals import station_by_key
 from hamdigirobot.models.qso import QsoLoggingError, QsoRecord, build_qso_logger
 from hamdigirobot.tx.audio_backend import AudioTxBackend
 from hamdigirobot.tx.bpsk_backend import BpskAudioTxBackend
@@ -194,6 +197,8 @@ class MainWindow(QMainWindow):
         self.rx_panel.sideband_chosen.connect(self._on_sideband_chosen)
         self.rx_panel.fax_settings_changed.connect(self._on_fax_settings_changed)
         self.rx_panel.fax_phase_shifted.connect(self._on_fax_phase_shifted)
+        self.rx_panel.station_chosen.connect(self._on_station_chosen)
+        self.rx_panel.show_other_telegrams_toggled.connect(self._on_show_other_telegrams)
         self.rx_panel.detect_button.clicked.connect(self._toggle_mode_detection)
         self.tx_panel.send_button.clicked.connect(self._on_tx_send_clicked)
         self.tx_panel.stop_button.clicked.connect(self._on_tx_stop_clicked)
@@ -206,6 +211,7 @@ class MainWindow(QMainWindow):
     def _apply_config_to_widgets(self) -> None:
         self.rx_panel.set_manual_sideband(self.config.cw_sideband)
         self.rx_panel.mfsk_fast_checkbox.setChecked(self.config.mfsk_fast)
+        self.rx_panel.other_telegrams_checkbox.setChecked(self.config.timesig_show_other)
         self.rx_panel.input_level_slider.setValue(self.config.rx_input_gain_percent)
         self.tx_panel.output_level_slider.setValue(self.config.tx_output_level_percent)
         self._apply_mode_to_panels()
@@ -264,6 +270,7 @@ class MainWindow(QMainWindow):
             self.rx_panel.set_mfsk_mode(False)
         self.rx_panel.set_sitor_mode(self._mode is SITORB, self._mode.label)
         self.rx_panel.set_fax_mode(self._mode is WEFAX, self.config.wefax_lpm, self.config.wefax_slant_ppm)
+        self.rx_panel.set_timesig_mode(self._mode is TIMESIG, self.config.timesig_station)
         self.rx_panel.pitch_spinbox.setValue(pitch)
         self._apply_cw_sideband()
         # PSK and Olivia have lower case (and in PSK it is faster to send).
@@ -316,6 +323,8 @@ class MainWindow(QMainWindow):
             return self.config.sitor_center_hz
         if self._mode is WEFAX:
             return self.config.wefax_center_hz
+        if self._mode is TIMESIG:
+            return self.config.timesig_center_hz
         if self._mode.key in PSK_BAUD:
             return self.config.bpsk_carrier_hz
         if self._mode in MFSK_MODES:
@@ -329,6 +338,8 @@ class MainWindow(QMainWindow):
             self.config.sitor_center_hz = hz
         elif self._mode is WEFAX:
             self.config.wefax_center_hz = hz
+        elif self._mode is TIMESIG:
+            self.config.timesig_center_hz = hz
         elif self._mode.key in PSK_BAUD:
             self.config.bpsk_carrier_hz = hz
         elif self._mode in MFSK_MODES:
@@ -652,6 +663,8 @@ class MainWindow(QMainWindow):
             config.olivia_tones, config.olivia_bandwidth_hz = result.tones, result.bandwidth_hz
         elif result.mode == CONTESTIA.key:
             config.contestia_tones, config.contestia_bandwidth_hz = result.tones, result.bandwidth_hz
+        elif result.mode == TIMESIG.key and result.station:
+            config.timesig_station = result.station
 
         if result.mode != self._mode.key:
             self._mode_actions[result.mode].setChecked(True)
@@ -663,6 +676,16 @@ class MainWindow(QMainWindow):
             self._store_pitch(result.pitch_hz)
             self._apply_mode_to_panels()
             self._start_audio_pipeline(config.rx_input_device)
+
+    def _on_station_chosen(self, key: str) -> None:
+        self.config.timesig_station = key
+        if self._mode is TIMESIG:
+            self._start_audio_pipeline(self.config.rx_input_device)  # another decoder
+
+    def _on_show_other_telegrams(self, enabled: bool) -> None:
+        self.config.timesig_show_other = enabled
+        if self._decoder is not None and self._mode is TIMESIG:
+            self._decoder.core.show_other = enabled  # (only EFR has any)
 
     def _on_fax_settings_changed(self) -> None:
         self.config.wefax_lpm = self.rx_panel.fax_lpm()
@@ -795,6 +818,19 @@ class MainWindow(QMainWindow):
                     waterfall_half_span_hz=self.config.waterfall_half_span_hz,
                 ),
             )
+        elif self._mode is TIMESIG:
+            code = station_by_key(self.config.timesig_station).code
+            options = {
+                "sample_rate": capture.samplerate,
+                "center_hz": self.config.timesig_center_hz,
+                "waterfall_half_span_hz": self.config.waterfall_half_span_hz,
+            }
+            core = (
+                EfrDecoderCore(show_other=self.config.timesig_show_other, **options)
+                if code == "efr"
+                else TimeDecoderCore(code=code, **options)
+            )
+            decoder = CwDecoder(ring_buffer=capture.ring_buffer, sample_rate=capture.samplerate, core=core)
         elif self._mode is RTTY:
             decoder = CwDecoder(
                 ring_buffer=capture.ring_buffer,

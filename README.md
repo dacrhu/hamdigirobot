@@ -47,6 +47,7 @@ macros, QSO logging).
 | **Contestia** | Like Olivia, twice as fast, upper case only | ✅ | ✅ | ✅ |
 | **SITOR-B / NAVTEX** | Maritime safety messages and other SITOR FEC traffic | ✅ | ✅ | ❌ |
 | **WEFAX** | HF radiofax: weather charts and satellite pictures | ✅ | ✅ | ❌ |
+| **Time signal** | Date and time from long wave stations: DCF77, ALS162, MSF, WWVB, JJY, BPC, and the EFR transmitters HGA22, DCF49, DCF39 | ✅ | ✅ | ❌ |
 | FT8 / FT4 | Weak-signal QSO modes | ✅ | ❌ | ❌ |
 | WSPR | Propagation beacons; named only from the rig’s frequency (CAT) | ✅ | ❌ | ❌ |
 | SSTV | Slow-scan television pictures | ✅ | ❌ | ❌ |
