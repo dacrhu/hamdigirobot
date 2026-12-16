@@ -23,6 +23,12 @@ onto the chosen node after the fact. `resolve_input_device`/
 `resolve_output_device` below do that Tier A/Tier B lookup so callers don't
 have to know which tier a saved device name came from.
 
+On Windows PortAudio lists every physical device once per host API (MME,
+DirectSound, WASAPI, WDM-KS), mostly under the same name, and refuses to open
+such an ambiguous name. Only the DirectSound entries are offered there (full
+names -- MME cuts them at 31 characters -- and it resamples, unlike WASAPI
+shared mode), and Tier A devices are opened by index, never by name.
+
 Nothing here ever writes a config file -- no `~/.config/alsa/asoundrc`,
 no `~/.config/alsa/conf.d/*`. `pactl`/PipeWire are queried live on every
 call.
@@ -46,13 +52,58 @@ from hamdigirobot.audio.pipewire_route import (
 
 @dataclass(frozen=True)
 class AudioDevice:
-    """A PortAudio-visible (Tier A) device, ready to pass as `sounddevice`'s
-    `device=` arg."""
+    """A selectable device. `index` is the PortAudio device index to pass as
+    `sounddevice`'s `device=` arg (None for PipeWire pseudo-devices)."""
 
     name: str
     label: str
     max_input_channels: int
     max_output_channels: int
+    index: int | None = None
+
+
+#: The only host API offered when it exists, i.e. on Windows.
+_PREFERRED_HOST_API = "Windows DirectSound"
+#: Length at which MME truncates device names.
+_MME_NAME_LIMIT = 31
+
+
+def _portaudio_devices(channels_key: str) -> list[AudioDevice]:
+    """Tier A devices having channels in the given direction, limited to the
+    preferred host API if that one has any."""
+    found = [
+        (index, d)
+        for index, d in enumerate(sd.query_devices())
+        if d[channels_key] > 0
+    ]
+    preferred_apis = {
+        i for i, api in enumerate(sd.query_hostapis()) if api["name"] == _PREFERRED_HOST_API
+    }
+    preferred = [(index, d) for index, d in found if d.get("hostapi") in preferred_apis]
+    return [
+        AudioDevice(
+            name=d["name"],
+            label=d["name"],
+            max_input_channels=d["max_input_channels"],
+            max_output_channels=d["max_output_channels"],
+            index=index,
+        )
+        for index, d in preferred or found
+    ]
+
+
+def _match_by_name(devices: list[AudioDevice], name: str | None) -> AudioDevice | None:
+    if not name:
+        return None
+    for device in devices:
+        if device.name == name:
+            return device
+    # A name saved by an earlier version may be the truncated MME one.
+    if len(name) == _MME_NAME_LIMIT:
+        for device in devices:
+            if device.name.startswith(name):
+                return device
+    return None
 
 
 def rescan_devices() -> None:
@@ -68,16 +119,7 @@ def rescan_devices() -> None:
 def list_input_devices() -> list[AudioDevice]:
     """Tier A input devices, plus every PipeWire source (including sink
     monitors) as a selectable pseudo-device."""
-    devices = [
-        AudioDevice(
-            name=d["name"],
-            label=d["name"],
-            max_input_channels=d["max_input_channels"],
-            max_output_channels=d["max_output_channels"],
-        )
-        for d in sd.query_devices()
-        if d["max_input_channels"] > 0
-    ]
+    devices = _portaudio_devices("max_input_channels")
     devices.extend(
         AudioDevice(
             name=source.description,
@@ -93,16 +135,7 @@ def list_input_devices() -> list[AudioDevice]:
 def list_output_devices() -> list[AudioDevice]:
     """Tier A output devices, plus every PipeWire sink as a selectable
     pseudo-device."""
-    devices = [
-        AudioDevice(
-            name=d["name"],
-            label=d["name"],
-            max_input_channels=d["max_input_channels"],
-            max_output_channels=d["max_output_channels"],
-        )
-        for d in sd.query_devices()
-        if d["max_output_channels"] > 0
-    ]
+    devices = _portaudio_devices("max_output_channels")
     devices.extend(
         AudioDevice(
             name=sink.description,
@@ -119,35 +152,19 @@ def find_input_device_by_name(name: str | None) -> AudioDevice | None:
     """Tier A only -- look up a real PortAudio input device by name."""
     if not name:
         return None
-    for d in sd.query_devices():
-        if d["max_input_channels"] > 0 and d["name"] == name:
-            return AudioDevice(
-                name=d["name"],
-                label=d["name"],
-                max_input_channels=d["max_input_channels"],
-                max_output_channels=d["max_output_channels"],
-            )
-    return None
+    return _match_by_name(_portaudio_devices("max_input_channels"), name)
 
 
 def find_output_device_by_name(name: str | None) -> AudioDevice | None:
     """Tier A only -- look up a real PortAudio output device by name."""
     if not name:
         return None
-    for d in sd.query_devices():
-        if d["max_output_channels"] > 0 and d["name"] == name:
-            return AudioDevice(
-                name=d["name"],
-                label=d["name"],
-                max_input_channels=d["max_input_channels"],
-                max_output_channels=d["max_output_channels"],
-            )
-    return None
+    return _match_by_name(_portaudio_devices("max_output_channels"), name)
 
 
-def resolve_input_device(name: str | None) -> tuple[str | None, PipeWireSource | None]:
+def resolve_input_device(name: str | None) -> tuple[int | None, PipeWireSource | None]:
     """Resolve a saved/selected input device name to either a plain
-    PortAudio device name (pass straight to `sd.InputStream(device=...)`)
+    PortAudio device index (pass straight to `sd.InputStream(device=...)`)
     or a `PipeWireSource` to route onto after opening the stream on the
     default device -- never both.
 
@@ -158,20 +175,22 @@ def resolve_input_device(name: str | None) -> tuple[str | None, PipeWireSource |
     """
     if not name:
         return None, None
-    if find_input_device_by_name(name) is not None:
-        return name, None
+    device = find_input_device_by_name(name)
+    if device is not None:
+        return device.index, None
     source = find_pipewire_source_by_name(name)
     if source is not None:
         return None, source
     return None, None
 
 
-def resolve_output_device(name: str | None) -> tuple[str | None, PipeWireSink | None]:
+def resolve_output_device(name: str | None) -> tuple[int | None, PipeWireSink | None]:
     """Output-side mirror of `resolve_input_device`."""
     if not name:
         return None, None
-    if find_output_device_by_name(name) is not None:
-        return name, None
+    device = find_output_device_by_name(name)
+    if device is not None:
+        return device.index, None
     sink = find_pipewire_sink_by_name(name)
     if sink is not None:
         return None, sink

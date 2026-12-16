@@ -149,6 +149,14 @@ class SettingsDialog(QDialog):
             return
         self.audio_device_error_label.setText("")
 
+        # A name saved by an earlier version may differ from today's label.
+        found_input = audio_devices.find_input_device_by_name(preserve_input)
+        if found_input is not None:
+            preserve_input = found_input.label
+        found_output = audio_devices.find_output_device_by_name(preserve_output)
+        if found_output is not None:
+            preserve_output = found_output.label
+
         self._fill_device_combo(self.input_device_combo, [d.label for d in input_devices], preserve_input)
         self._fill_device_combo(self.output_device_combo, [d.label for d in output_devices], preserve_output)
 

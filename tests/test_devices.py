@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from hamdigirobot.audio.devices import (
     AudioDevice,
     find_input_device_by_name,
@@ -44,7 +46,7 @@ class TestListInputDevices:
         ):
             devices = list_input_devices()
         assert AudioDevice(
-            name="HDA Intel PCH", label="HDA Intel PCH", max_input_channels=2, max_output_channels=0
+            name="HDA Intel PCH", label="HDA Intel PCH", max_input_channels=2, max_output_channels=0, index=0
         ) in devices
         assert AudioDevice(
             name="Radio monitor", label="Radio monitor", max_input_channels=1, max_output_channels=0
@@ -107,7 +109,7 @@ class TestResolveInputDevice:
             ),
         ):
             device, source = resolve_input_device("HDA Intel PCH")
-        assert device == "HDA Intel PCH"
+        assert device == 0
         assert source is None
 
     def test_falls_back_to_pipewire_source(self) -> None:
@@ -150,7 +152,7 @@ class TestResolveOutputDevice:
             ),
         ):
             device, sink = resolve_output_device("default")
-        assert device == "default"
+        assert device == 2
         assert sink is None
 
     def test_falls_back_to_pipewire_sink(self) -> None:
@@ -161,3 +163,41 @@ class TestResolveOutputDevice:
             device, sink = resolve_output_device("Radio")
         assert device is None
         assert sink == _SINKS[0]
+
+
+_WINDOWS_HOST_APIS = [{"name": "MME"}, {"name": "Windows DirectSound"}, {"name": "Windows WASAPI"}]
+_FULL_NAME = "CABLE Output (VB-Audio Virtual Cable)"
+_WINDOWS_DEVICES = [
+    {"name": name, "hostapi": api, "max_input_channels": 2, "max_output_channels": 0}
+    for name, api in [
+        ("Mikrofon (Realtek(R) Audio)", 0),
+        (_FULL_NAME[:31], 0),
+        ("Mikrofon (Realtek(R) Audio)", 1),
+        (_FULL_NAME, 1),
+        ("Mikrofon (Realtek(R) Audio)", 2),
+        (_FULL_NAME, 2),
+    ]
+]
+
+
+class TestWindowsHostApis:
+    """Every device shows up once per host API; only DirectSound is offered."""
+
+    @pytest.fixture(autouse=True)
+    def _windows(self):
+        module = "hamdigirobot.audio.devices"
+        with (
+            patch(f"{module}.sd.query_devices", return_value=_WINDOWS_DEVICES),
+            patch(f"{module}.sd.query_hostapis", return_value=_WINDOWS_HOST_APIS),
+            patch(f"{module}.list_pipewire_sources", return_value=[]),
+        ):
+            yield
+
+    def test_each_device_listed_once(self) -> None:
+        assert [d.name for d in list_input_devices()] == ["Mikrofon (Realtek(R) Audio)", _FULL_NAME]
+
+    def test_resolves_to_the_directsound_index(self) -> None:
+        assert resolve_input_device("Mikrofon (Realtek(R) Audio)") == (2, None)
+
+    def test_truncated_mme_name_from_old_config_still_resolves(self) -> None:
+        assert resolve_input_device(_FULL_NAME[:31]) == (3, None)
