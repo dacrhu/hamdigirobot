@@ -141,3 +141,22 @@ def synthesize_wefax(levels, sample_rate, center_hz=1900.0, lpm=120):
     brightness = levels.ravel()[np.minimum(pixel, levels.size - 1)]
     frequency = center_hz + (brightness - 0.5) * 800.0
     return (0.8 * np.sin(2 * np.pi * np.cumsum(frequency) / sample_rate)).astype(np.float32)
+
+
+def synthesize_ardop(sample_rate, center_hz=1500.0, frames=6, leader=True, data_symbols=10, seed=4):
+    """Bursts like ARDOP's short 200 Hz frames (not its real coding): a two
+    tone leader, then 50 Bd 4FSK with 50 Hz between the tones."""
+    rng = np.random.default_rng(seed)
+    per = sample_rate // 50
+
+    def tone(hz, count):
+        return np.sin(2 * np.pi * hz * np.arange(count) / sample_rate)
+
+    gap = np.zeros(sample_rate * 6 // 10)
+    parts = [gap]
+    for _ in range(frames):
+        if leader:
+            parts.append(0.4 * (tone(center_hz - 25, 10 * per) + tone(center_hz + 25, 10 * per)))
+        parts += [0.8 * tone(center_hz - 75 + 50 * s, per) for s in rng.integers(0, 4, data_symbols)]
+        parts.append(gap)
+    return np.concatenate(parts).astype(np.float32)

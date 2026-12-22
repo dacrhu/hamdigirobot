@@ -34,6 +34,7 @@ from hamdigirobot.decoder.time_decoder import find_time_code
 from hamdigirobot.decoder.mfsk_decoder import MfskDecoderCore
 from hamdigirobot.decoder.other_modes import (
     analytic_band,
+    find_ardop,
     find_ft,
     find_sstv,
     find_wefax,
@@ -193,6 +194,10 @@ class ModeDetector:
         fax = self._find_wefax(x, freqs, power, band, floor)
         if fax is not None:
             return fax
+        # Before the two tone and MFSK checks: its leader and tones pass for those.
+        ardop = self._find_ardop(x, freqs, power, band)
+        if ardop is not None:
+            return ardop
         peak = self._peak(freqs, power, band)
         if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
             return self._try_weak(freqs, power, floor, "no signal near the marker")
@@ -315,6 +320,16 @@ class ModeDetector:
         message = f"a weather chart, but part of it is outside the passband: tune {khz:.1f} kHz {way} (on USB)"
         return Detection(None, message, other="WEFAX, mistuned")
 
+    def _find_ardop(self, x: np.ndarray, freqs: np.ndarray, power: np.ndarray, band: np.ndarray) -> Detection | None:
+        # No level check: short bursts hardly show in the averaged spectrum.
+        peak = self._strongest(freqs, power, band, SEARCH_HZ)
+        if peak is None:
+            return None
+        middle = find_ardop(x, float(freqs[peak]))
+        if middle is None:
+            return None
+        return Detection(None, f"ARDOP data bursts around {middle:.0f} Hz", other="ARDOP")
+
     def _find_sitor(self, audio: np.ndarray, mark: float, shift: int) -> Detection | None:
         if shift not in SITOR_FOUND_SHIFTS:
             return None
@@ -340,6 +355,9 @@ class ModeDetector:
             fax = self._find_wefax(x, freqs, power, band, floor)
             if fax is not None:
                 return fax
+            ardop = self._find_ardop(x, freqs, power, band)
+            if ardop is not None:
+                return ardop
             peak = self._peak(freqs, power, band)
             if peak is None or power[peak] < floor * 10 ** (MIN_PEAK_DB / 10):
                 continue

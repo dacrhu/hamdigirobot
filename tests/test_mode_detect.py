@@ -10,6 +10,7 @@ from hamdigirobot.tx.mfsk_modulator import MfskParams, synthesize as synthesize_
 from hamdigirobot.tx.rtty_modulator import RttyParams, synthesize as synthesize_rtty
 from tests.synth import (
     generate_morse_audio,
+    synthesize_ardop,
     synthesize_serial_modem,
     synthesize_sitor_b,
     synthesize_wefax,
@@ -291,3 +292,22 @@ def test_random_fsk_is_not_called_idle():
     bits = np.random.default_rng(8).integers(0, 2, int(40 * 41.67))
     result = _detect(_binary_fsk(bits, 41.67, 200), 1340, snr_db=10.0)
     assert not result.other.startswith("Idling")
+
+
+@pytest.mark.parametrize("center", [1430, 1500, 1540])
+@pytest.mark.parametrize("snr_db", [0.0, 15.0])
+def test_ardop_is_named(center, snr_db):
+    result = _detect(synthesize_ardop(SAMPLE_RATE, center), 1500, snr_db)
+    assert result.mode is None and result.other == "ARDOP"
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        {"leader": False},  # 4FSK bursts of something else
+        {"data_symbols": 0},  # two tone bursts
+    ],
+)
+def test_other_bursts_are_not_ardop(shape):
+    wave = synthesize_ardop(SAMPLE_RATE, **shape)
+    assert _detect(wave, 1500, snr_db=15.0).other != "ARDOP"
