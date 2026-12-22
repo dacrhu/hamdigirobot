@@ -311,3 +311,19 @@ def test_ardop_is_named(center, snr_db):
 def test_other_bursts_are_not_ardop(shape):
     wave = synthesize_ardop(SAMPLE_RATE, **shape)
     assert _detect(wave, 1500, snr_db=15.0).other != "ARDOP"
+
+
+@pytest.mark.parametrize("low,high", [(300, 2500), (500, 1300)])
+def test_filtered_noise_is_no_signal(low, high):
+    """A receiver's filter leaves next to nothing outside its passband; that
+    must not count as the noise floor."""
+    noise = np.random.default_rng(2).normal(0, 0.3, 40 * SAMPLE_RATE)
+    spectrum = np.fft.rfft(noise)
+    f = np.fft.rfftfreq(len(noise), 1.0 / SAMPLE_RATE)
+    spectrum[(f < low) | (f > high)] *= 1e-4
+    wave = np.fft.irfft(spectrum, len(noise)).astype(np.float32)
+    detector = ModeDetector(SAMPLE_RATE, 1000)
+    result = None
+    for start in range(0, len(wave), 4800):
+        result = result or detector.feed(wave[start : start + 4800])
+    assert result is not None and result.message == "no signal near the marker"

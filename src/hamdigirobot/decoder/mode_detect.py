@@ -64,6 +64,9 @@ FAX_CENTER_HZ = (700.0, 2500.0)
 FAX_USUAL_CENTER_HZ = 1900.0
 WEAK_DB = 3.0  # a weak wide signal, above the floor after smoothing
 MIN_PEAK_DB = 12.0  # above the noise floor, else "no signal"
+# This far below the strong parts of the spectrum is not the band's noise but
+# what the receiver's filter has cut off.
+FILTERED_DB = 40.0
 FFT_SIZE = 4096  # ~2 Hz bins
 RTTY_SHIFTS = (170, 200, 425, 450, 850)
 RTTY_BAUDS = (45.45, 50.0, 75.0)
@@ -170,7 +173,7 @@ class ModeDetector:
         x = StreamingDecimator(input_rate=self.sample_rate).process(audio).astype(np.float64)
         freqs, power = _average_spectrum(x)
         band = (freqs >= 200) & (freqs <= 3500)
-        floor = max(float(np.percentile(power[band], 25)), 1e-20)
+        floor = _noise_floor(power[band])
         # First: a telegram with a right checksum leaves no doubt.
         timesig = self._find_timesig(x, freqs, power, band, floor) or self._find_time_code(x, freqs, power, band, floor)
         if timesig is not None:
@@ -348,7 +351,7 @@ class ModeDetector:
             x = StreamingDecimator(input_rate=self.sample_rate).process(part).astype(np.float64)
             freqs, power = _average_spectrum(x)
             band = (freqs >= 200) & (freqs <= 3500)
-            floor = max(float(np.percentile(power[band], 25)), 1e-20)
+            floor = _noise_floor(power[band])
             timesig = self._find_timesig(x, freqs, power, band, floor)
             if timesig is not None:
                 return timesig
@@ -465,6 +468,12 @@ class ModeDetector:
                 return sync
             return Detection(None, f"signal about {self._width_hz:.0f} Hz wide, but not decodable as Olivia or Contestia")
         return None
+
+
+def _noise_floor(power: np.ndarray) -> float:
+    """The level of the noise within the receiver's passband."""
+    passed = power[power > np.percentile(power, 90) * 10 ** (-FILTERED_DB / 10)]
+    return max(float(np.percentile(passed, 25)) if len(passed) else 0.0, 1e-20)
 
 
 def _rtty_detection(mark: float, shift: int) -> Detection:
