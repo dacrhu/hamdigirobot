@@ -138,6 +138,10 @@ moving the pitch, changing mode or sending cancels too.
 - If it isn't sure it changes nothing and says *not recognised*.
 - RTTY is recognised by its characters too, at 45.45, 50 or 75 baud; other
   two-tone signals (ARQ, PACTOR…) are not taken for it.
+- ARDOP is named when at least two whole bursts with its two tone leader and
+  4FSK arrive in the first 6 s, so press the button while the bursts are
+  coming. Only the 200 Hz frames with 50 baud 4FSK are known; nothing is
+  decoded.
 - A two-tone link which only alternates its tones (idling, 20–110 baud) is
   named with its speed and shift. It carries no data while it does that. Not
   found when the speed is high compared with the shift.

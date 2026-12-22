@@ -5,6 +5,7 @@ at least name them. Only ones with a clear signature are attempted:
 - SSTV: 1200 Hz sync pulses at a known line period,
 - STANAG 4285: a wide signal which repeats every 106.67 ms,
 - voice: several harmonics of a low pitch at once,
+- ARDOP: bursts of a two tone leader and 50 Bd 4FSK,
 - any of FT8 / FT4 / WSPR: the rig is on their well-known frequency.
 
 Input is 8 kHz audio. Qt-free.
@@ -49,6 +50,20 @@ STANAG4285_MIN_DOMINANCE = 1.5
 # The same pattern is in every frame, so three frames on it can't be stronger
 # (margin for noise). Other frames that 106.67 ms divides into are.
 STANAG4285_LATER_MARGIN = 0.03
+
+
+# ARDOP (amateur ARQ data): every frame is a burst which starts with a leader
+# of two tones 50 Hz apart sent together. In the 200 Hz frames the leader is
+# followed by 4FSK, 50 Bd, tones at -75, -25, +25 and +75 Hz from its middle.
+ARDOP_SYMBOL = RATE // 50  # samples
+ARDOP_TONES = (-75.0, -25.0, 25.0, 75.0)
+ARDOP_SEARCH_HZ = 110  # the middle against the strongest tone
+ARDOP_BURST_SECONDS = (0.3, 6.0)
+ARDOP_MIN_LEADER = 5  # symbols
+ARDOP_MIN_DATA = 6  # symbols
+ARDOP_MIN_PURITY = 0.75  # share of a data symbol's energy in one tone (noise: 0.5)
+ARDOP_MIN_BURSTS = 2
+ARDOP_SAME_HZ = 12  # the bursts of one station
 
 
 def mode_for_dial(dial_hz: float | None) -> str | None:
@@ -103,6 +118,62 @@ def find_wefax(x: np.ndarray, peak_hz: float) -> tuple[float, bool] | None:
         return None
     main = hz[np.abs(hz - shade) < FAX_SHADE_HZ]
     return peak_hz + float(np.median(main)), bool(below > above)
+
+
+def find_ardop(x: np.ndarray, peak_hz: float) -> float | None:
+    """The middle frequency of ARDOP bursts near `peak_hz`, else None."""
+    if len(x) < RATE:
+        return None
+    z = analytic_band(x, peak_hz, 150.0)
+    power = np.convolve(np.abs(z) ** 2, np.ones(ARDOP_SYMBOL) / ARDOP_SYMBOL, mode="same")
+    quiet, loud = np.percentile(power, (10, 99))
+    on = power > max(5 * quiet, 0.15 * loud)
+    edges = np.flatnonzero(np.diff(np.concatenate([[False], on, [False]]).astype(np.int8)))
+    found = []  # (middle, the data symbols' tones)
+    for start, end in zip(edges[::2], edges[1::2]):
+        # Only whole bursts: one cut by either end of the audio may be anything.
+        whole = start > 0 and end < len(x)
+        if not whole or not ARDOP_BURST_SECONDS[0] <= (end - start) / RATE <= ARDOP_BURST_SECONDS[1]:
+            continue
+        burst = _ardop_burst(x[start:end], peak_hz)
+        if burst is not None:
+            found.append(burst)
+    for middle, _tones in found:
+        same = [tones for other, tones in found if abs(other - middle) <= ARDOP_SAME_HZ]
+        # All four tones in use, not just two which take turns.
+        if len(same) >= ARDOP_MIN_BURSTS and np.bincount(np.concatenate(same), minlength=4).min() > 0:
+            return float(np.median([m for m, _ in found if abs(m - middle) <= ARDOP_SAME_HZ]))
+    return None
+
+
+def _ardop_burst(x: np.ndarray, peak_hz: float) -> tuple[float, np.ndarray] | None:
+    """The middle and the data symbols' tones (0..3) of one ARDOP frame."""
+    # The two strongest lines 50 Hz apart at the start: the leader.
+    leader = x[: ARDOP_MIN_LEADER * 2 * ARDOP_SYMBOL]
+    spectrum = np.abs(np.fft.rfft(leader * np.hanning(len(leader)), RATE)) ** 2  # 1 Hz bins
+    low = max(int(peak_hz) - ARDOP_SEARCH_HZ, 100)
+    middles = np.arange(low, int(peak_hz) + ARDOP_SEARCH_HZ + 1)
+    weaker = np.minimum(spectrum[middles - 25], spectrum[middles + 25])
+    middle = float(middles[weaker.argmax()])
+
+    t = np.arange(len(x)) / RATE
+    mixed = np.array([x * np.exp(-2j * np.pi * (middle + d) * t) for d in ARDOP_TONES])
+    sums = np.concatenate([np.zeros((4, 1)), np.cumsum(mixed, axis=1)], axis=1)
+    best = None
+    # The symbol clock: where the data symbols are the purest.
+    for offset in range(0, ARDOP_SYMBOL, 10):
+        at = np.arange(offset, len(x) - ARDOP_SYMBOL + 1, ARDOP_SYMBOL)
+        energy = np.abs(sums[:, at + ARDOP_SYMBOL] - sums[:, at]) ** 2
+        share = energy / (energy.sum(axis=0) + 1e-20)
+        both = (share[1] + share[2] > 0.7) & (np.minimum(share[1], share[2]) > 0.2)
+        count = int(np.argmin(np.append(both, False)))  # leader symbols
+        data = share[:, count:]
+        if count < ARDOP_MIN_LEADER or data.shape[1] < ARDOP_MIN_DATA:
+            continue
+        purity = float(data.max(axis=0).mean())
+        if purity >= ARDOP_MIN_PURITY and (best is None or purity > best[0]):
+            best = (purity, data.argmax(axis=0))
+    return None if best is None else (middle, best[1])
 
 
 def is_stanag4285(x: np.ndarray) -> bool:

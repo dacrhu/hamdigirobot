@@ -53,6 +53,7 @@ macros, QSO logging).
 | WSPR | Propagation beacons; named only from the rig’s frequency (CAT) | ✅ | ❌ | ❌ |
 | SSTV | Slow-scan television pictures | ✅ | ❌ | ❌ |
 | STANAG 4285 | Serial HF modem; reported as *probably*, by its frame period | ✅ | ❌ | ❌ |
+| ARDOP | Amateur ARQ data (Winlink and others), by its two tone leader and 50 baud 4FSK | ✅ | ❌ | ❌ |
 | Synchronous FSK | Two-tone data without start / stop bits, 50–200 baud; speed and shift shown | ✅ | ❌ | ❌ |
 | CIS-50-50 | Synchronous FSK, 50 baud, shift near 200 Hz; reported as *probably*, by speed and shift alone | ✅ | ❌ | ❌ |
 | Idling FSK | Two tones only alternating, 20–110 baud; speed and shift shown | ✅ | ❌ | ❌ |
