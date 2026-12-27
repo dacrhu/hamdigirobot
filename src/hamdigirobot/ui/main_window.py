@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import QMainWindow, QMessageBox, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLayout, QMainWindow, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from hamdigirobot import macros
 from hamdigirobot.audio import devices as audio_devices
@@ -237,6 +237,14 @@ class MainWindow(QMainWindow):
         for panel in (self.rx_panel, self.qso_panel, self.tx_panel):
             panel.setMinimumHeight(0)
         central = self.centralWidget()
+        # Showing/hiding controls only *posts* the relayout, so the widgets
+        # still cache the previous mode's sizes: a floor taken from those
+        # adds up both modes' controls, and the window can end up too tall
+        # for the screen (no maximize, moved to another monitor).
+        for widget in central.findChildren(QWidget):
+            widget.updateGeometry()
+        for layout in central.findChildren(QLayout):
+            layout.invalidate()
         central.layout().invalidate()
         for panel in (self.rx_panel, self.qso_panel, self.tx_panel):
             panel.setMinimumHeight(panel.minimumSizeHint().height())
